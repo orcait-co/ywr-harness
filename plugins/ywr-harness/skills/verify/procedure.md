@@ -12,8 +12,8 @@ Selection is deterministic. Never guess which verify script covers a change.
 
 ```
 node "<PLUGIN_ROOT>/scripts/verify_map.mjs"                       # working tree vs HEAD + untracked
-node "<PLUGIN_ROOT>/scripts/verify_map.mjs" --range main~3..HEAD  # slice range ∪ working tree
-node "<PLUGIN_ROOT>/scripts/verify_map.mjs" <file> [...]          # explicit files
+node "<PLUGIN_ROOT>/scripts/verify_map.mjs" --range 'main~3..HEAD'  # slice range ∪ working tree
+node "<PLUGIN_ROOT>/scripts/verify_map.mjs" '<file>' [...]          # explicit files
 ```
 
 `--range` unions in the current working tree (including untracked files), so running it
@@ -22,8 +22,16 @@ runner, and the generated docs index for `implements_in` — **not** the spec fi
 mapper prints `index: STALE`, run `node docs/build.mjs`, then run the mapper again before you
 read its output.
 
-Invocation argument (your prompt carries it) — when non-empty, use it as the range (or explicit file list).
-Pass it to the mapper as given — the mapper is the range check (ywr-harness ADR 0041, below); a git pre-check
+Invocation argument (your prompt carries it). When it is non-empty, read it as tokens by the router's
+rule (`SKILL.md` §1, ywr-harness ADR 0244):
+
+- It starts with `--range` → pass its tokens unchanged.
+- It is ONE token that holds `..` and names no existing file → pass `--range` and that token. A wrong
+  guess ends at `scope: FAILED`.
+- Anything else → pass each token as a file. A path that the argument quotes stays one token.
+
+Put each token in single quotes. A token that holds a single quote, a newline or a NUL is refused:
+report that nothing was verified, and stop. The mapper is the range check (ywr-harness ADR 0041, below); a git pre-check
 of your own adds a round-trip and proves nothing more. **Do NOT silently fall back to the
 working-tree default** — a scope you did not verify produces a verdict about files nobody asked about.
 

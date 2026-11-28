@@ -142,11 +142,15 @@ textCase('C8 ADR 0072 rule stays named in SKILL.md in one line', skill,
   [r`re-arms it only over the overlap \(ywr-harness ADR 0072\)`, 'hand-resolved conflict', 'review basis:'],
   [r`\(in the reviewed scope or\s+not`])
 
-// C9: the verify procedure (spec 0007 section 3.7) follows C1's rule. Its agent passes the range to the mapper
-// as given. The git pre-check wording is the negative, and the no-silent-fallback rule must survive.
-textCase('C9 verify procedure: range goes to the mapper as given, no own git pre-check, no silent fallback', readText(procPath),
-  ['Pass it to the mapper as given', r`the mapper is the range check \(ywr-harness ADR 0041`, 'Do NOT silently fall back', 'scope: FAILED'],
-  ['Sanity-check it first', 'git rev-parse'])
+// C9: the verify procedure (spec 0007 section 3.7) follows C1's rule and reads the argument by the router's
+// token rule (ADR 0244). A bare range token passed "as given" maps as a file, so that wording is a negative.
+textCase('C9 verify procedure: router token rule, no own git pre-check, no silent fallback', readText(procPath),
+  [r`read it as tokens by the router's\s+rule \(\x60SKILL\.md\x60 ${SECTION}1, ywr-harness ADR 0244\)`, r`names no existing file ${ARROW} pass \x60--range\x60 and that token`,
+   r`It starts with \x60--range\x60 ${ARROW} pass its tokens unchanged`, 'A path that the argument quotes stays one token',
+   r`Anything else ${ARROW} pass each token as a file`, 'Put each token in single quotes',
+   r`A token that holds a single quote, a newline or a NUL is refused:\s+report that nothing was verified`,
+   r`the mapper is the range check \(ywr-harness ADR 0041`, 'Do NOT silently fall back', 'scope: FAILED'],
+  ['Pass it to the mapper as given', 'Sanity-check it first', 'git rev-parse'])
 
 // C9b: a background spawn returns a launch line first (ADR 0243), so the router, the fix-check legs and
 // stage 3 must wait for the completion notification; the old foreground demand is the negative.
