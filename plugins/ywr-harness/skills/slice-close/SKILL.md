@@ -164,9 +164,12 @@ one site gets a bucket per site:
    and a leg of its own for a fix that touches a declared critical surface. A leg gets its findings
    (severity · summary · failure scenario · file and line) plus the files the fixes touched, tries to
    refute, finding by finding, that each fix closes its scenario without opening an adjacent one,
-   and answers **per finding** exactly `fixed: true|false` plus a reason. Legs run in parallel.
-   Quote every verdict into the close record; `fixed: false` reopens that finding — patch it, then
-   re-check it alone. A fixed `nit` goes through the gates of step 1 and gets no leg.
+   and answers **per finding** exactly `fixed: true|false` plus a reason. Legs run in parallel. In an
+   interactive session each leg usually runs in the background: wait for a leg's completion
+   notification, a re-check leg's too, before you act on its verdicts (ywr-harness ADR 0243). A leg that
+   ends with no verdict for a finding leaves that finding open, never `fixed: true`. Quote every verdict
+   into the close record; `fixed: false` reopens that finding — patch it, then re-check it alone.
+   A fixed `nit` goes through the gates of step 1 and gets no leg.
 
 **No fix gets a re-review in this slice** (ywr-harness ADR 0200, which narrows ywr-harness ADR 0028). A patch
 and a new mechanism close the same way: steps 1 and 2 above. When you judge that a fix needs more
@@ -197,7 +200,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/verify_map.mjs" [--range <a>..<b>]
   verify script" is a scope statement, **not** a pass; a `REFUSED:` line is a coverage gap.
 - **A `run:` line** → invoke `/ywr-harness:verify <a>..<b>` (no argument when stage 1 had none) and
   quote its verdict verbatim. The skill runs the mapper again before it spawns its agent
-  (ywr-harness ADR 0242).
+  (ywr-harness ADR 0242). In an interactive session the verdict arrives only in the verifier's
+  completion notification: do not start stage 4 or 5 before it arrives (ywr-harness ADR 0243).
 
 ## 4. Unmapped files
 

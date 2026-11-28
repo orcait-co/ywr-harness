@@ -24,6 +24,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const skillPath = path.join(here, 'SKILL.md')
 const refPath = path.join(here, 'reference.md')
 const procPath = path.join(here, '..', 'verify', 'procedure.md')
+const routerPath = path.join(here, '..', 'verify', 'SKILL.md')
 const r = String.raw
 // The section sign and the arrow of the skill's trigger lines, built from code points so this file stays ASCII.
 const SECTION = String.fromCharCode(0x00A7)
@@ -146,6 +147,18 @@ textCase('C8 ADR 0072 rule stays named in SKILL.md in one line', skill,
 textCase('C9 verify procedure: range goes to the mapper as given, no own git pre-check, no silent fallback', readText(procPath),
   ['Pass it to the mapper as given', r`the mapper is the range check \(ywr-harness ADR 0041`, 'Do NOT silently fall back', 'scope: FAILED'],
   ['Sanity-check it first', 'git rev-parse'])
+
+// C9b: a background spawn returns a launch line first (ADR 0243), so the router, the fix-check legs and
+// stage 3 must wait for the completion notification; the old foreground demand is the negative.
+textCase('C9b router and closer wait for a background record: no run_in_background key, no verdict before the notification', readText(routerPath),
+  [r`no\s+\`run_in_background\` key`, r`\*\*Wait for the record in either form\*\* \(ywr-harness ADR 0243\)`,
+    r`call no other tool and\s+state no verdict until that notification arrives`, r`still owes the record and states no pass`],
+  [r`foreground, never\s+\`run_in_background\``])
+textCase('C9c fix-check legs and stage 3 wait for completion notifications (ADR 0243)', skill,
+  [r`wait for a leg's completion\s+notification, a re-check leg's too, before you act on its verdicts`,
+    r`leaves that finding open, never \`fixed: true\``,
+    r`verdict arrives only in the verifier's\s+completion notification: do not start stage 4 or 5 before it arrives`],
+  [r`wait for every leg's completion\s+notification before stage 3`, r`(?i)a leg (that ends )?with no verdict counts as \`?fixed: true`])
 
 // C10: the prepared close (ADR 0105). What can regress silently is reuse without the identity check
 // (a report taken on trust), a same-line reuse that skips the emitter's trailer (config and ignored

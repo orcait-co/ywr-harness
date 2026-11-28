@@ -6,9 +6,9 @@ description: Single entry over a repo's spec-owned verify scripts. Maps changed 
 # /verify — router
 
 This body runs in the calling context. It runs the mapper first, and it spawns the verification
-agent only when the mapper names a script to run (ywr-harness ADR 0242). The procedure for that agent
-lives in `procedure.md` beside this file. The verify tool-call log stays inside that agent; only its
-report returns.
+agent only when the mapper names a script to run or reports a stale index (ywr-harness ADR 0242).
+The procedure for that agent lives in `procedure.md` beside this file. The verify tool-call log
+stays inside that agent; only its report returns.
 
 ## 1. Run the mapper (zero tokens)
 
@@ -52,9 +52,9 @@ Read the rules in this order; the first that matches decides.
 **The agent is always `ywr-harness:verifier`** (pinned sonnet · effort medium), ultracode or not
 (ywr-harness ADR 0108).
 
-**Spawn exactly one Agent tool call.** `subagent_type: "ywr-harness:verifier"`; foreground, never
-`run_in_background`; no `model` parameter; `description: "spec-owned verify"`; the prompt EXACTLY as
-below, nothing added:
+**Spawn exactly one Agent tool call.** `subagent_type: "ywr-harness:verifier"`; no
+`run_in_background` key, so the host picks its default; no `model` parameter;
+`description: "spec-owned verify"`; the prompt EXACTLY as below, nothing added:
 
 ```
 Read ${CLAUDE_PLUGIN_ROOT}/skills/verify/procedure.md and follow it exactly.
@@ -65,6 +65,15 @@ Your final message is the verify record, per the procedure's return contract.
 
 The agent runs the mapper again from its own scope. Do not run any verify script yourself, before or
 after. Do not add scope, file names or context from the conversation — the agent's scope is the
-argument alone, by design. Relay the agent's final message verbatim, then one line:
-`agent: ywr-harness:verifier`. If the spawn ran as any other type, say so on that line — it is
-off-contract. If the spawn fails, report that no verification ran — never a pass.
+argument alone, by design.
+
+**Wait for the record in either form** (ywr-harness ADR 0243). A foreground call returns it as the tool
+result. An interactive session usually starts the agent in the background: the call returns a launch
+line, and the record arrives later in the agent's completion notification. Then call no other tool and
+state no verdict until that notification arrives. A background start is on-contract. A turn that starts
+before the notification still owes the record and states no pass. A background agent that ends with an
+error, a stop or no final message is a failed spawn.
+
+Relay the agent's final message verbatim, then one line: `agent: ywr-harness:verifier`. If the spawn
+ran as any other type, say so on that line — it is off-contract. If the spawn fails, report that no
+verification ran — never a pass.
