@@ -12,9 +12,9 @@ naming its section; read a section only when its trigger fires.
 
 **The person or the main session runs it** (ywr-harness ADR 0201): the person types it, or the main session
 calls it after its ready report. Stage 5 writes the handoff and the commit, so the session calls it only when
-every owner question of the slice has an answer: ask an open one first (AskUserQuestion). The auto switch is
-not needed. The plugin refuses a call from a subagent. Stages 1–3 are ordinary session work that a session
-may run first and report.
+every owner question of the slice has an answer: ask an open one first (AskUserQuestion). The plugin
+refuses a call from a subagent. Stages 1–3 are ordinary session work that a session may run first and
+report.
 **→ This session already reported the slice ready, ending in a `tree:` line: `reference.md` §Prepared.**
 
 ## 1. Scope and gates (one command)
