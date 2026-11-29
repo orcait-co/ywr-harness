@@ -341,6 +341,10 @@ function draftMode(a) {
               nudgeText = `(hook output was not JSON — quoted as-is) ${ho}${heNote}`
             } else {
               nudgeText = psString(hj && typeof hj === 'object' ? getProp(hj, 'systemMessage') : undefined)
+              // Context with no systemMessage is the nudge's no-drift output: rule text, no finding (ywr-harness ADR 0172, ywr-harness ADR 0183).
+              const hso = hj && typeof hj === 'object' ? getProp(hj, 'hookSpecificOutput') : undefined
+              const hctx = psString(hso && typeof hso === 'object' ? getProp(hso, 'additionalContext') : undefined)
+              if (!nudgeText && hctx && hookExit === 0) nudgeText = '(no drift — the refresh nudge reported no toolchain drift for this repo against the running plugin copy; its only output was rule text for the model)'
               if (!nudgeText) nudgeText = `(hook spoke without a systemMessage: ${ho})`
               if (hookExit !== 0) nudgeText += `\n(the refresh nudge exited ${hookExit}${heNote})`
             }

@@ -27,7 +27,9 @@ expected, and (if a toolchain file was patched locally) why. Do not invent a des
 node "${CLAUDE_PLUGIN_ROOT}/skills/report-issue/report-issue.mjs" --description="<description>"
 ```
 
-Run it from inside the repo the report is about (or add `--target="<repo root>"`). Keep the `--name=value` form: a value that starts with a dash is refused in the `--name value` form. It prints
+Run it from inside the repo the report is about (or add `--target="<repo root>"`). When your
+system prompt names a scratchpad directory, add `--out-dir="<that directory>"`: the body file
+otherwise goes to the OS temp directory, which a cloud session's member cannot open. Keep the `--name=value` form: a value that starts with a dash is refused in the `--name value` form. It prints
 `body:` (the scratch file), `title:`, `drift:`, `similar open reports:` and the exact FILE command.
 It gathers, without re-implementing anything: the running plugin copy's version and every
 registered install, `claude --version`, OS + node, the repo as `owner/repo` (parsed from

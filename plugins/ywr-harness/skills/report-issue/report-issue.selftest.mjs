@@ -319,6 +319,11 @@ const fenceLine = T.repeat(4)
 const gatesRel = 'scripts/harness/harness_gates.mjs'
 const gatesPy = path.join(scaff, gatesRel)
 const mutB4 = (r) => fs.writeFileSync(path.join(r, '.githooks/post-commit'), `#!/bin/sh\necho foreign hook${os.EOL}`, 'utf8')
+// Undoes both toolchain edits of the B0 fixture, so the dry run and the nudge see no drift.
+const mutInSync = (r) => {
+  gitq(r, ['checkout', '-q', 'HEAD~1', '--', gatesRel])
+  gitq(r, ['checkout', '-q', '--', '.githooks/pre-commit'])
+}
 const mutB6 = (r) => {
   gitq(r, ['checkout', '-q', '-b', `fix/a${T}b`])
   fs.appendFileSync(path.join(r, gatesRel), `# second local edit${os.EOL}`, 'utf8')
@@ -400,6 +405,7 @@ function startRuns() {
   fs.writeFileSync(boom, `if (/scaffold-refresh-nudge\\.mjs$/.test(process.argv[1] || "")) throw new Error("PRELOAD-BOOM")${os.EOL}`, 'utf8')
   R.b1d = bRun('tb1d', 'noisy stderr', pathWithGh, { extraNodeOptions: `--require "${noisy.replaceAll('\\', '/')}"` })
   R.b1e = bRun('tb1e', 'failing node', pathWithGh, { extraNodeOptions: `--require "${boom.replaceAll('\\', '/')}"` })
+  R.b1f = bRun('tb1f', 'in sync', pathWithGh, { mut: [mutInSync] })
   R.b2 = bRun('tb2', 'again', pathWithGh, { mode: 'similar' })
   R.b2b = bRun('tb2b', 'again', pathWithGh, { mode: 'unlabelled' })
   R.b2c = bRun('tb2c', 'again', pathWithGh, { mode: 'hostile' })
@@ -616,6 +622,15 @@ tb('B1e a failing node run is reported with its exit code and stderr, never as a
     ['the refresh nudge exited 1 with no output', 'PRELOAD-BOOM', String.raw`harness-init -> .*\(dry run — nothing written\)`],
     ['silent — the refresh nudge reported no toolchain drift', String.raw`\[hook:scaffold-refresh-nudge\]`],
     [exitIs(r, 0), !textB1e ? 'no body written' : ''])
+})
+// B1f: in a scaffold with no drift, the nudge emits only rule text as additionalContext (ywr-harness
+// ADR 0172, ywr-harness ADR 0183). The verdict reads that as no drift, never as a hook defect, and quotes no rule text.
+tb('B1f no drift: the rule-only nudge output reads as a no-drift verdict, not "spoke without a systemMessage"', async () => {
+  const { r, text: textB1f } = await got(R.b1f)
+  assertText(`${r.out}\n=====\n${textB1f}`,
+    ['no drift — the refresh nudge reported no toolchain drift'],
+    ['hook spoke without a systemMessage', String.raw`\[hook:scaffold-refresh-nudge\]`, 'ywr-harness slice rules for this repo', 'hook output was not JSON', 'Traceback'],
+    [exitIs(r, 0), !textB1f ? 'no body written' : ''])
 })
 
 // B2: a similar report exists -> named on the summary line (informational, exit still 0)
