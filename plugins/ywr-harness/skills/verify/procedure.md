@@ -8,7 +8,7 @@
 
 Selection is deterministic. Never guess which verify script covers a change.
 
-## 1. Map changed files to verify scripts (advisory, zero tokens)
+## 1. Map changed files to verify scripts (zero tokens)
 
 ```
 node "<PLUGIN_ROOT>/scripts/verify_map.mjs"                       # working tree vs HEAD + untracked
@@ -26,8 +26,8 @@ Invocation argument (your prompt carries it). When it is non-empty, read it as t
 rule (`SKILL.md` §1, ywr-harness ADR 0244):
 
 - It starts with `--range` → pass its tokens unchanged.
-- It is ONE token that holds `..` and names no existing file → pass `--range` and that token. A wrong
-  guess ends at `scope: FAILED`.
+- It is ONE token that holds `..` and names no existing file (`origin/main..HEAD`) → pass `--range` and
+  that token. A wrong guess ends at `scope: FAILED`.
 - Anything else → pass each token as a file. A path that the argument quotes stays one token.
 
 Put each token in single quotes. A token that holds a single quote, a newline or a NUL is refused:

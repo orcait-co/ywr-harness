@@ -22,7 +22,7 @@ The argument is: `$ARGUMENTS`. Read it as tokens:
 
 - It starts with `--range` → pass its tokens unchanged.
 - It is ONE token that holds `..` and names no existing file (`origin/main..HEAD`) → pass `--range` and
-  that token. A wrong guess ends at `scope: FAILED`, rule 2 below.
+  that token. A wrong guess ends at `scope: FAILED`.
 - Anything else → pass each token as a file. A path that the argument quotes stays one token.
 
 Put each token in single quotes. A token that holds a single quote, a newline or a NUL is refused:
