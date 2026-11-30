@@ -382,6 +382,7 @@ export const DEFAULTS = {
   product_scope: '',
   ui_prefix: '',
   handoff: '',
+  handoff_rejected: false,
   review_canon: 'CLAUDE.md',
   retro_ignore_file: '.githooks/slice-retro-ignore',
 }
@@ -1499,7 +1500,12 @@ export function load(root) {
     if (_truthy(_get(ver, field))) cfg[field] = _str(ver[field])
   }
 
-  if (_truthy(_get(raw, 'handoff'))) cfg.handoff = safe_path(raw.handoff, 'handoff', warns)
+  if (_truthy(_get(raw, 'handoff'))) {
+    // A rejected value leaves '' behind, so the flag tells the emitter that a declaration existed (ywr-harness ADR 0251).
+    const seen = warns.length
+    cfg.handoff = safe_path(raw.handoff, 'handoff', warns)
+    cfg.handoff_rejected = !cfg.handoff && warns.length > seen
+  }
 
   const rev = _section(raw, 'review', warns)
   if (_truthy(_get(rev, 'canon'))) {

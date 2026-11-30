@@ -12,6 +12,15 @@
 > 일치할 것, 위 링크가 안내 훅이 인쇄하는 링크와 일치할 것. 정렬·날짜·불릿 형식은 검사되지
 > 않는 컨벤션이며, 깨지면 세션 시작 안내가 불릿 없는 형태로 조용히 저하됩니다.
 
+## v0.89.19 — 2026-11-30
+
+- 클라우드 세션(`CLAUDE_CODE_REMOTE=true`)에서는 githooks-nudge 훅이 `.githooks/` 가 있고 `core.hooksPath` 가 비어 있는 클론을 직접 준비합니다. 순서대로 `core.fileMode` 를 `false` 로 설정하고, `.githooks/` 의 `pre-commit`·`pre-push`·`post-commit` 에 실행 권한을 더한 다음, `core.hooksPath` 를 `.githooks` 로 설정합니다. 클라우드 클론은 세션마다 새로 만들어지므로 덮어쓸 사용자 설정이 없고, 연결되지 않으면 pre-push secret scan 이 실행되지 않았습니다. 훅이 무엇을 설정했는지는 안내로 알립니다. Windows 에서는 git 이 훅을 sh 로 실행하므로 이 단계를 건너뜁니다. 실행 권한을 주지 못한 훅은 이름과 오류 코드를 알리고 그 훅은 실행되지 않는다고 말합니다. 설정 쓰기가 실패하면 그 단계 이름과 exit 코드, 그때까지 적용한 것을 알리고, 아직 적용하지 못한 단계만 명령으로 제안합니다. 다른 범위(global, system, worktree)가 `core.hooksPath` 를 이미 설정하고 있으면 아무것도 쓰지 않고 그 범위와 값을 알립니다. 값이 이미 있거나 다른 값이 들어 있는 클론, 로컬 세션, `true` 가 아닌 `CLAUDE_CODE_REMOTE` 값은 지금처럼 제안만 합니다 (ywr-harness ADR 0250).
+- 이 변경으로 클라우드 세션에서는 pre-push secret scan 뿐 아니라 pre-commit 게이트도 실행됩니다. 게이트가 실패하면 클라우드에서 Claude 의 커밋이 막히고, 로컬과 마찬가지로 실패를 고친 뒤 다시 커밋해야 합니다. `--no-verify` 로 건너뛰지 마세요 (ywr-harness ADR 0250).
+- git 은 실행 권한이 없는 훅 파일을 건너뜁니다. Windows 에서 scaffold 한 저장소는 훅을 100644 로 커밋하므로, 연결만으로는 클라우드 클론에서 훅이 실행되지 않았습니다. 그래서 위 훅이 실행 권한도 직접 더하고, 그 모드 변경이 `git status` 와 커밋에 나타나지 않도록 그 클론의 `core.fileMode` 를 `false` 로 둡니다. 부작용으로 그 클라우드 클론에서는 의도한 파일 모드 변경도 커밋에 담기지 않습니다. 커밋된 모드(100644) 자체는 고치지 않았고, 클라우드 세션마다 같은 작업을 반복합니다.
+- githooks-nudge 안내가 연결되지 않은 클론의 비용을 "피드백 지연"이라고 적은 것은 틀렸습니다. CI 는 `main`/`master` push 와 pull request 에서만 돌므로, 다른 브랜치로 push 하면 pull request 를 열 때까지 CI 가 돌지 않고 그 안의 secret 이 검사 없이 원격에 올라갑니다. 안내가 이 사실을 말하도록 고쳤습니다.
+- 클라우드 세션의 `/ywr-harness:slice-close` 는 시작할 때 `git ls-remote --symref origin HEAD` 로 기본 브랜치 이름을 읽고, `git fetch origin +refs/heads/<기본 브랜치>:refs/remotes/origin/<기본 브랜치>` 와 `git remote set-head origin <기본 브랜치>` 를 먼저 실행합니다. 클라우드 클론에는 `origin/HEAD` 가 없고 `origin/<기본 브랜치>` 가 뒤처져 있거나(기능 브랜치만 받은 single-branch 클론에서는 아예 없어) 커밋 목록 명령이 실패하거나 리뷰 대상에 이미 머지된 커밋이 들어갈 수 있었습니다. 명령이 실패하면 기록하고 알리며, 기준을 알 수 없다는 기존 처리는 그대로입니다. shallow 클론에서는 커밋 목록이 불완전할 수 있고 리뷰 기준(`origin/<기본 브랜치>`와의 merge base)을 쓸 수 없을 수 있으므로, 마감이 이를 마감 기록에 적고 알립니다. 로컬 세션은 달라지지 않습니다 (ywr-harness ADR 0251).
+- 게이트 emitter 는 `.harness.json` 의 `handoff` 가 비어 있으면 `handoff: none declared — the close writes no resume doc` 줄을 인쇄합니다. 전에는 아무것도 인쇄하지 않았습니다. 선언한 값이 안전하지 않은 경로라서 거부되면 `handoff: rejected (unsafe path, see the handoff warning) — the close writes no resume doc` 줄을 인쇄하고 값은 그대로 보여 주지 않습니다. handoff 가 없으면 열린 사실·위험·`open item:` 메모는 마감 기록(커밋 본문)에 적습니다. 클라우드 세션에서는 슬라이스 노트가 VM 과 함께 사라지므로, 슬라이스 마감이 다음 세션에 넘길 자료가 없다는 사실을 마감 기록과 마감 보고에 적습니다. 질문은 하지 않으므로 사람이 없는 클라우드 loop 도 멈추지 않습니다 (ywr-harness ADR 0251).
+
 ## v0.89.18 — 2026-11-30
 
 - 클라우드 세션에서 세션 시작 훅의 안내를 Claude 가 첫 답변마다 반복하지 않습니다. 클라우드 세션은 매번 새로 시작하므로 scaffold-refresh 안내(옛 문장, drift, canon import), 모델 route guard 경고, SCHEMA DRIFT 배너가 세션마다 첫 답변에 다시 나와 소음이 되었습니다. 이제 세션 시작(SessionStart) 훅의 안내는 이 세션의 다음 커밋 전에, 또는 사람이 하네스나 설정에 대해 물을 때 전합니다. Claude 가 직접 커밋하는 경우도, 그 커밋이 첫 답변에 있더라도 커밋 전에 전합니다. 컨텍스트 압축(compaction) 뒤에 새로 나온 안내도 다음 커밋 전에 전합니다. 안내에 명령이 들어 있으면 그 명령도 함께 전합니다 (ywr-harness ADR 0249).

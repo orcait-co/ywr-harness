@@ -23,7 +23,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures } from '../lib/selftest-lib.mjs'
 import { git_absent, git_result, git_run } from '../scripts/harness_git.mjs'
@@ -39,11 +39,16 @@ const gitOk = !git_absent()
 
 // The stdin is the text plus one newline. The result joins stdout and stderr.
 // A host cloud session must not change any expected output, so CLAUDE_CODE_REMOTE reaches the child only through `remote` (ywr-harness ADR 0248).
-function invokeHook(stdin, { nodeArgs = [], env = process.env, remote } = {}) {
+// A cloud run reads no global or system config of the host, so a value there cannot change an expectation.
+function hookEnv(env, remote) {
   const childEnv = {}
+  if (remote === 'true' && env === process.env) env = { ...env, GIT_CONFIG_GLOBAL: emptyGlobal, GIT_CONFIG_NOSYSTEM: '1' }
   for (const [k, v] of Object.entries(env)) if (k.toUpperCase() !== 'CLAUDE_CODE_REMOTE') childEnv[k] = v
   if (remote !== undefined) childEnv.CLAUDE_CODE_REMOTE = remote
-  const r = spawnSync(process.execPath, [...nodeArgs, hook], { input: Buffer.from(stdin + '\n', 'utf8'), env: childEnv, windowsHide: true })
+  return childEnv
+}
+function invokeHook(stdin, { nodeArgs = [], env = process.env, remote } = {}) {
+  const r = spawnSync(process.execPath, [...nodeArgs, hook], { input: Buffer.from(stdin + '\n', 'utf8'), env: hookEnv(env, remote), windowsHide: true })
   return { out: (r.stdout?.toString('utf8') ?? '') + (r.stderr?.toString('utf8') ?? ''), exit: r.status }
 }
 // The child environment with PATH emptied. The node that runs the hook starts by its absolute path,
@@ -91,6 +96,8 @@ const payload = (fields) => JSON.stringify({ hook_event_name: 'SessionStart', se
 const fx = fixtureRoot('ssghn-selftest')
 process.on('exit', () => removeFixtureRoot(fx))
 const mk = (p) => { fs.mkdirSync(p, { recursive: true }); return p }
+const emptyGlobal = path.join(fx, 'empty-global-gitconfig')
+fs.writeFileSync(emptyGlobal, '')
 const gitInit = (p) => git_result(fx, ['-c', 'init.defaultBranch=main', 'init', '-q', p])
 // The git-dependent cases are a reported SKIP without git, never a silent pass.
 const gtest = gitOk ? test : (name, fn) => test(name, { skip: 'git not on PATH — git-dependent case not run (reported, not silent)' }, fn)
@@ -121,16 +128,35 @@ function invokeSpied(cwd) {
 }
 const lazy = (fn) => { let v; return () => (v ??= fn()) }
 
+// One repo per shape is built once and each clone is a copy of it. A copy costs far less than a `git init`.
+const HOOKS = ['pre-commit', 'pre-push', 'post-commit']
+const emptyTpl = mk(path.join(fx, 'empty-git-template'))
+// One `git init` builds the bare shape. The other two shapes are copies of it plus files.
+const templates = {}
+const template = (kind) => {
+  if (templates[kind]) return templates[kind]
+  const r = path.join(fx, `template-${kind}`)
+  if (kind === 'bare') {
+    git_result(fx, ['-c', 'init.defaultBranch=main', 'init', '-q', `--template=${emptyTpl}`, r])
+  } else {
+    fs.cpSync(template('bare'), r, { recursive: true })
+    mk(path.join(r, '.githooks'))
+    if (kind === 'hooks') for (const h of HOOKS) fs.writeFileSync(path.join(r, '.githooks', h), '#!/bin/sh\n', { mode: 0o644 })
+  }
+  return (templates[kind] = r)
+}
+const freshClone = (name, { githooks = true, hooksPath = null, hookFiles = true } = {}) => {
+  const r = path.join(fx, name)
+  fs.cpSync(template(!githooks ? 'bare' : hookFiles ? 'hooks' : 'dir'), r, { recursive: true })
+  if (hooksPath !== null) fs.appendFileSync(path.join(r, '.git', 'config'), `[core]\n\thooksPath = ${hooksPath}\n`)
+  return r
+}
 let unwired, wired, foreign, bare
 if (gitOk) {
-  unwired = path.join(fx, 'repo-unwired')
-  wired = path.join(fx, 'repo-wired')
-  foreign = path.join(fx, 'repo-foreign')
-  bare = path.join(fx, 'repo-nogithooks')
-  for (const r of [unwired, wired, foreign, bare]) gitInit(r)
-  for (const r of [unwired, wired, foreign]) mk(path.join(r, '.githooks'))
-  git_run(wired, ['config', 'core.hooksPath', '.githooks'])
-  git_run(foreign, ['config', 'core.hooksPath', '.husky'])
+  unwired = freshClone('repo-unwired', { hookFiles: false })
+  wired = freshClone('repo-wired', { hookFiles: false, hooksPath: '.githooks' })
+  foreign = freshClone('repo-foreign', { hookFiles: false, hooksPath: '.husky' })
+  bare = freshClone('repo-nogithooks', { githooks: false })
   mk(J(unwired, 'subA/subB'))
 }
 const bareRun = lazy(() => invokeSpied(bare))
@@ -141,8 +167,8 @@ gtest('GN1 unwired clone nudges', () => {
   assertNudge(invokeHook(payload({ cwd: unwired })),
     [String.raw`\[hook:githooks-nudge\]`, 'repo-unwired', 'core\\.hooksPath가 UNSET',
       String.raw`git config core\.hooksPath \.githooks`, '/ywr-harness:harness-init',
-      'a push that skips CI only defers that run', 'feedback latency', 'Do not run it unasked', '제안만 합니다'],
-    ['SCHEMA DRIFT', 'UNKNOWN'])
+      'A push to any other branch runs no CI until a pull request opens', 'reaches the remote unscanned', 'Do not run it unasked', '제안만 합니다'],
+    ['SCHEMA DRIFT', 'UNKNOWN', 'feedback latency', 'only defers that run', '직접 실행해 연결'])
 })
 
 // A wired clone is byte-silent, because the permanent steady state costs nothing.
@@ -426,9 +452,303 @@ gtest('GN35 cloud session: the unreadable-config UNKNOWN notice is relayed with 
   assertNudge(L, ['repo-unwired', 'git config exit 3', 'UNKNOWN, 확인되지 않았습니다'], ['UNSET', 'SCHEMA DRIFT'])
   assertCloudRelay(L, invokeHook(p, { ...opts, remote: 'true' }))
 })
-gtest('GN36 cloud session: the unset-hooksPath nudge (systemMessage + additionalContext) is relayed after its context (GN1 fixture)', () => {
-  const p = payload({ cwd: unwired })
-  const L = invokeHook(p)
-  assertNudge(L, ['repo-unwired', 'core\\.hooksPath가 UNSET', 'Do not run it unasked'], ['SCHEMA DRIFT', 'UNKNOWN'])
-  assertCloudRelay(L, invokeHook(p, { remote: 'true' }))
+// GN36-GN51. In a cloud session the hook prepares a clean unset clone itself (ywr-harness ADR 0250). Each case that writes uses its own copy of a clone.
+// Cost: one repo per shape is built once and each case copies it, because a copy costs far less than a `git init`.
+// The cases read `.git/config` as a file, because a git start costs about 80 ms on Windows. A case starts its hook child at load time,
+// so the children run beside each other. Each case still awaits its own child and asserts its own clone.
+// The values of one `section.key` in the clone's own `.git/config`, the same set as `git config --local --get` names. No git starts.
+const configLines = (repo, key) => {
+  const [wantSection, wantName] = key.toLowerCase().split('.')
+  let section = ''
+  const out = []
+  for (const line of fs.readFileSync(path.join(repo, '.git', 'config'), 'utf8').split(/\r?\n/u)) {
+    const head = /^\s*\[\s*([A-Za-z0-9.-]+)/u.exec(line)
+    if (head) { section = head[1].toLowerCase(); continue }
+    const kv = /^\s*([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*?)\s*$/u.exec(line)
+    if (kv && section === wantSection && kv[1].toLowerCase() === wantName && kv[2]) out.push(kv[2])
+  }
+  return out
+}
+const hasExecBit = (repo, hook) => (fs.statSync(path.join(repo, '.githooks', hook)).mode & 0o111) !== 0
+// A chmod sets no POSIX bit on Windows, so each exec-bit assertion is a reported SKIP there, never a silent pass.
+const ptest = win ? (name, fn) => test(name, { skip: 'Windows has no POSIX mode bit, so the executable bit is not asserted (reported, not silent)' }, fn) : gtest
+
+// The hook children of the cases below run in one launcher child, all at once, so the process starts cost this
+// process one spawn. The sync cases before them block the event loop, so a child that this process spawned
+// late would start only when a case awaits.
+const launcher = path.join(fx, 'hook-launcher.mjs')
+fs.writeFileSync(launcher, `import { spawn } from 'node:child_process'
+const hook = process.argv[2]
+let input = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (d) => { input += d })
+process.stdin.on('end', async () => {
+  const jobs = JSON.parse(input)
+  const results = await Promise.all(jobs.map((j) => new Promise((resolve) => {
+    const out = []
+    const err = []
+    const child = spawn(process.execPath, [...j.nodeArgs, hook], { env: j.env, windowsHide: true })
+    child.stdout.on('data', (d) => out.push(d))
+    child.stderr.on('data', (d) => err.push(d))
+    child.on('error', (e) => resolve({ out: 'spawn failed: ' + e.message, exit: null }))
+    child.on('close', (code) => resolve({ out: Buffer.concat(out).toString('utf8') + Buffer.concat(err).toString('utf8'), exit: code }))
+    child.stdin.on('error', () => { })
+    child.stdin.end(Buffer.from(j.stdin + '\\n', 'utf8'))
+  })))
+  process.stdout.write(JSON.stringify(results))
+})
+`)
+const jobs = []
+function runHookAsync(stdin, { nodeArgs = [], env = process.env, remote } = {}) {
+  return new Promise((resolve) => { jobs.push({ stdin, nodeArgs, env: hookEnv(env, remote), resolve }) })
+}
+// Starts the launcher on every queued job. A launcher that fails gives each case a failed result, never silence.
+function flushJobs() {
+  if (!jobs.length) return
+  const batch = jobs.splice(0)
+  const out = []
+  const child = spawn(process.execPath, [launcher, hook], { windowsHide: true })
+  const failAll = (why) => { for (const j of batch) j.resolve({ out: `launcher failed: ${why}`, exit: null }) }
+  child.stdout.on('data', (d) => out.push(d))
+  child.on('error', (e) => failAll(e.message))
+  child.on('close', (code) => {
+    try {
+      const results = JSON.parse(Buffer.concat(out).toString('utf8'))
+      batch.forEach((j, i) => j.resolve(results[i]))
+    } catch (e) { failAll(`exit ${code}, ${e.message}`) }
+  })
+  child.stdin.on('error', () => { })
+  child.stdin.end(JSON.stringify(batch.map(({ stdin, nodeArgs, env }) => ({ stdin, nodeArgs, env }))))
+}
+// Makes a clone, optionally prepares it, and starts the hook child on it. No git-less host starts anything.
+const go = (name, cloneOpts, hookOpts, { sub = '', prepare = null } = {}) => {
+  if (!gitOk) return null
+  const repo = freshClone(name, cloneOpts)
+  if (sub) mk(J(repo, sub))
+  if (prepare && prepare(repo) === false) return { repo, skipped: true }
+  const modeBefore = configLines(repo, 'core.fileMode')
+  return { repo, modeBefore, result: runHookAsync(payload({ cwd: sub ? J(repo, sub) : repo }), hookOpts) }
+}
+// A `node -r` preload that fails every git config call that writes and whose arguments hold `key`. An empty key matches every write.
+// The read (--get) and every other call reach the real git.
+const failWriteStub = (key = '') => {
+  const p = path.join(fx, `git-fail-write-${key || 'any'}.cjs`)
+  fs.writeFileSync(p, `const cp = require('node:child_process')
+const real = cp.spawnSync
+const key = ${JSON.stringify(key)}
+cp.spawnSync = function (cmd, args) {
+  const base = require('node:path').basename(String(cmd)).toLowerCase()
+  if ((base === 'git' || base === 'git.exe') && Array.isArray(args) && args.includes('config') && !args.includes('--get') && (!key || args.includes(key))) {
+    return { status: 3, signal: null, pid: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), output: [null, Buffer.alloc(0), Buffer.alloc(0)] }
+  }
+  return real.apply(this, arguments)
+}
+`)
+  return p
+}
+// A preload that makes fs.chmodSync fail with EPERM on the pre-push hook.
+const failChmodStub = lazy(() => {
+  const p = path.join(fx, 'fs-fail-chmod.cjs')
+  fs.writeFileSync(p, `const fs = require('node:fs')
+const real = fs.chmodSync
+fs.chmodSync = function (file) {
+  if (String(file).endsWith('pre-push')) { const e = new Error('EPERM: stand-in'); e.code = 'EPERM'; throw e }
+  return real.apply(this, arguments)
+}
+`)
+  return p
+})
+// A stand-in that fails each git config call whose arguments hold the given word, and no other call.
+const failArgStub = (word) => {
+  const p = path.join(fx, `git-fail-arg-${word.replace(/\W/gu, '')}.cjs`)
+  fs.writeFileSync(p, `const cp = require('node:child_process')
+const real = cp.spawnSync
+cp.spawnSync = function (cmd, args) {
+  const base = require('node:path').basename(String(cmd)).toLowerCase()
+  if ((base === 'git' || base === 'git.exe') && Array.isArray(args) && args.includes('config') && args.includes(${JSON.stringify(word)})) {
+    return { status: 3, signal: null, pid: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), output: [null, Buffer.alloc(0), Buffer.alloc(0)] }
+  }
+  return real.apply(this, arguments)
+}
+`)
+  return p
+}
+const globalWith = (name, value) => {
+  const p = path.join(fx, name)
+  fs.writeFileSync(p, `[core]\n\thooksPath = ${value}\n`)
+  return p
+}
+// The cloud output is the hook output plus the relay behind its own context (ywr-harness ADR 0248, ywr-harness ADR 0249).
+function assertCloudRelayed(R) {
+  const r = JSON.parse(R.out.trim())
+  const ctx = String(r.hookSpecificOutput?.additionalContext ?? '')
+  assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
+  assert.equal(r.hookSpecificOutput?.hookEventName, 'SessionStart')
+  assert.ok(ctx.endsWith(RELAY_SESSION_START + '\n' + r.systemMessage), `the context does not end with the relay and the systemMessage\n${R.out}`)
+  assert.ok(ctx.length > (RELAY_SESSION_START + '\n' + r.systemMessage).length, 'the hook context before the relay is missing')
+}
+
+// Each case below queues its hook child. flushJobs starts them all before the first case of this part runs.
+const s36 = go('repo-cloud-wire', {}, { remote: 'true' })
+const s37 = go('repo-cloud-sub', {}, { remote: 'true' }, { sub: 'a/b' })
+const s38 = go('repo-cloud-failwrite', {}, { remote: 'true', nodeArgs: ['-r', failWriteStub()] })
+const s39 = go('repo-cloud-foreign', { hooksPath: '.husky' }, { remote: 'true' })
+const s40 = go('repo-cloud-wired', { hooksPath: '.githooks' }, { remote: 'true' })
+const s41 = ['TRUE', '1', 'false', ''].map((v, i) => go(`repo-remote-other-${i}`, {}, { remote: v }))
+const s42 = go('repo-cloud-unknown', {}, { remote: 'true', nodeArgs: ['-r', failConfigStub()] })
+const s44 = go('repo-cloud-fail-path', {}, { remote: 'true', nodeArgs: ['-r', failWriteStub('core.hooksPath')] })
+const s45 = win ? null : go('repo-cloud-fail-chmod', {}, { remote: 'true', nodeArgs: ['-r', failChmodStub()] })
+const s46 = go('repo-cloud-nohookfiles', { hookFiles: false }, { remote: 'true' })
+const s48 = go('repo-cloud-global', {}, { remote: 'true', env: { ...process.env, GIT_CONFIG_GLOBAL: globalWith('global-hookspath.gitconfig', '/opt/image-hooks'), GIT_CONFIG_NOSYSTEM: '1' } })
+const s49 = go('repo-local-global', {}, { env: { ...process.env, GIT_CONFIG_GLOBAL: globalWith('global-hookspath-local.gitconfig', '/opt/image-hooks'), GIT_CONFIG_NOSYSTEM: '1' } })
+// The worktree-scope value is written as the two files that git reads, because two git starts cost about 160 ms.
+const s50 = go('repo-cloud-worktree', {}, { remote: 'true' }, {
+  prepare: (r) => {
+    fs.appendFileSync(path.join(r, '.git', 'config'), '[extensions]\n\tworktreeConfig = true\n')
+    fs.writeFileSync(path.join(r, '.git', 'config.worktree'), '[core]\n\thooksPath = /opt/worktree-hooks\n')
+  },
+})
+const s51 = go('repo-cloud-scope-unknown', {}, { remote: 'true', nodeArgs: ['-r', failArgStub('--show-scope')] })
+
+flushJobs()
+
+gtest('GN36 cloud session: a clean unset clone gets fileMode false and hooksPath .githooks, and the notice is relayed', async () => {
+  const { repo } = s36
+  const R = await s36.result
+  assertNudge(R, ['repo-cloud-wire', '직접 설정했습니다', String.raw`core\.fileMode=false`, String.raw`core\.hooksPath=\.githooks`, 'ADR 0250',
+    String.raw`core\.fileMode=false \(a mode change stays out of git status`, 'A push to a branch other than main or master runs no CI until a pull request opens',
+    win ? 'Windows 라 실행 권한 설정은 필요 없음' : String.raw`pre-commit, pre-push, post-commit 에 실행 권한\(\+x\)`],
+    ['SCHEMA DRIFT', 'UNKNOWN', 'feedback latency', '제안만 합니다', '단계에서 실패했습니다', 'Do not run it unasked', '건너뜁니다', 'git skips', '실행되지 않습니다:', 'mode unchanged after chmod'])
+  assertCloudRelayed(R)
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), ['false'])
+})
+gtest('GN37 cloud session: a subdirectory cwd wires the work tree root', async () => {
+  const { repo } = s37
+  assertNudge(await s37.result, ['repo-cloud-sub', '직접 설정했습니다'], ['SCHEMA DRIFT'])
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), ['false'])
+})
+gtest('GN38 cloud session: a failed first write falls back to the nudge, names the step and changes nothing', async () => {
+  const { repo, modeBefore } = s38
+  const R = await s38.result
+  assertNudge(R, ['repo-cloud-failwrite', 'core\\.hooksPath가 UNSET', '직접 연결하려 했지만', String.raw`core\.fileMode \(git config exit 3\) 단계에서 실패했습니다`, '아무것도 변경되지 않았습니다', 'ADR 0250',
+    String.raw`failed at core\.fileMode \(git config exit 3\)`, 'It changed nothing', 'Do not run it unasked',
+    win ? 'git config core.fileMode false && git config core.hooksPath .githooks' : 'git config core.fileMode false && chmod \\+x .githooks/pre-commit .githooks/pre-push .githooks/post-commit && git config core.hooksPath .githooks'],
+    ['직접 설정했습니다', '제안만 합니다', 'SCHEMA DRIFT', '이미 적용된 것'])
+  assertCloudRelayed(R)
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), modeBefore)
+  for (const h of HOOKS) assert.ok(!hasExecBit(repo, h), `${h} got an executable bit although the first write failed`)
+})
+gtest('GN39 cloud session: a foreign value stays silent and untouched', async () => {
+  const { repo, modeBefore } = s39
+  assertEmptyStdout(await s39.result)
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.husky'])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), modeBefore)
+  for (const h of HOOKS) assert.ok(!hasExecBit(repo, h), `${h} got an executable bit in a foreign-value clone`)
+})
+gtest('GN40 cloud session: a wired clone stays silent', async () => {
+  const { repo, modeBefore } = s40
+  assertEmptyStdout(await s40.result)
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), modeBefore)
+  for (const h of HOOKS) assert.ok(!hasExecBit(repo, h), `${h} got an executable bit in a wired clone`)
+})
+
+// The suggest-only values, UNKNOWN and no git keep their behavior and write nothing.
+for (const [i, v] of ['TRUE', '1', 'false', ''].entries()) {
+  gtest(`GN41 CLAUDE_CODE_REMOTE=${JSON.stringify(v)} keeps the suggest-only nudge and writes nothing (case ${i})`, async () => {
+    const { repo, modeBefore } = s41[i]
+    assertNudge(await s41[i].result,
+      ['repo-remote-other', 'core\\.hooksPath가 UNSET', '제안만 합니다', 'Do not run it unasked'],
+      ['직접 설정했습니다', '단계에서 실패했습니다', 'feedback latency'])
+    assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
+    assert.deepEqual(configLines(repo, 'core.fileMode'), modeBefore)
+    for (const h of HOOKS) assert.ok(!hasExecBit(repo, h), `${h} got an executable bit outside a cloud session`)
+  })
+}
+gtest('GN42 cloud session: UNKNOWN reads keep their behaviour and write nothing (unreadable config)', async () => {
+  const { repo, modeBefore } = s42
+  assertNudge(await s42.result, ['repo-cloud-unknown', 'git config exit 3', 'UNKNOWN, 확인되지 않았습니다'], ['직접 설정했습니다', 'UNSET'])
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), modeBefore)
+  for (const h of HOOKS) assert.ok(!hasExecBit(repo, h), `${h} got an executable bit in an UNKNOWN state`)
+})
+test('GN43 cloud session: no git reports UNKNOWN and nothing else', () => {
+  assertNudge(invokeHook(payload({ cwd: unknownDir }), { env: envWithoutPath(), remote: 'true' }),
+    ['git을 실행할 수 없어', 'UNKNOWN, 확인되지 않았습니다'], ['직접 설정했습니다', 'UNSET'])
+})
+gtest('GN44 cloud session: a failed hooksPath write after fileMode and chmod reports what was applied', async () => {
+  const { repo } = s44
+  const R = await s44.result
+  assertNudge(R, ['repo-cloud-fail-path', String.raw`core\.hooksPath \(git config exit 3\) 단계에서 실패했습니다`, String.raw`이미 적용된 것: core\.fileMode=false`, String.raw`failed at core\.hooksPath \(git config exit 3\)`, String.raw`Already applied: core\.fileMode=false`, '연결하려면: git config core.hooksPath .githooks'],
+    ['직접 설정했습니다', '아무것도 변경되지 않았습니다', 'git config core.fileMode false', 'chmod'])
+  assertCloudRelayed(R)
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), ['false'])
+})
+ptest('GN45 cloud session: a failed chmod is reported with the hook name and the error code, and the other steps still run', async () => {
+  const { repo } = s45
+  const R = await s45.result
+  assertNudge(R, ['repo-cloud-fail-chmod', String.raw`실행 권한을 주지 못한 훅은 실행되지 않습니다: .*pre-push \(EPERM\)`, String.raw`The executable bit failed on .*pre-push \(EPERM\).*so git does not run them`, String.raw`core\.hooksPath=\.githooks`],
+    ['단계에서 실패했습니다', '제안만 합니다'])
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), ['false'])
+  assert.ok(!hasExecBit(repo, 'pre-push'), 'the failed chmod left an executable bit on pre-push')
+})
+gtest('GN46 cloud session: a clone with no scaffold hook file is still wired and says no file needed a bit', async () => {
+  const { repo } = s46
+  assertNudge(await s46.result, ['repo-cloud-nohookfiles', win ? 'Windows 라 실행 권한 설정은 필요 없음' : 'no hook file needed a new executable bit'], ['단계에서 실패했습니다', '실행되지 않습니다:'])
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
+})
+// This case starts from files at mode 644, which a copy of the template keeps. It needs POSIX bits, so it runs inline.
+ptest('GN47 cloud session: each scaffold hook gets +x with its other bits kept, an executable hook stays as it was, and git status stays clean', () => {
+  const repo = freshClone('repo-cloud-chmod')
+  for (const h of HOOKS) assert.equal(fs.statSync(path.join(repo, '.githooks', h)).mode & 0o777, 0o644 & ~process.umask(), `${h} does not start from mode 644`)
+  fs.chmodSync(path.join(repo, '.githooks', 'pre-commit'), 0o700)
+  const id = ['-c', 'user.name=selftest', '-c', 'user.email=selftest@example.invalid']
+  git_run(repo, ['add', '.githooks'])
+  git_run(repo, [...id, 'commit', '-q', '-m', 'hooks'])
+  const R = invokeHook(payload({ cwd: repo }), { remote: 'true' })
+  assertNudge(R, ['직접 설정했습니다', String.raw`pre-push, post-commit 에 실행 권한\(\+x\)`, 'Already executable: pre-commit', String.raw`\+x on pre-push, post-commit`], ['단계에서 실패했습니다', '실행되지 않습니다:'])
+  const mode = (h) => fs.statSync(path.join(repo, '.githooks', h)).mode & 0o777
+  assert.equal(mode('pre-push').toString(8), '755')
+  assert.equal(mode('post-commit').toString(8), '755')
+  assert.equal(mode('pre-commit').toString(8), '700')
+  const status = git_result(repo, ['status', '--porcelain']).stdout.trim()
+  assert.equal(status, '', `git status shows the mode change: ${status}`)
+})
+
+// GN48-GN51. A value in another scope is not overridden, and the other scope is named (ywr-harness ADR 0250).
+gtest('GN48 cloud session: a global core.hooksPath is not overridden, the scope and value are named, and nothing is written', async () => {
+  const { repo, modeBefore } = s48
+  const R = await s48.result
+  assertNudge(R, ['repo-cloud-global', String.raw`--local core\.hooksPath 값은 없지만, global 범위가 core\.hooksPath=/opt/image-hooks`, '아무것도 쓰지 않았습니다',
+    String.raw`the global scope sets core\.hooksPath=/opt/image-hooks`, 'The hook wrote nothing', 'A push to a branch other than main or master'],
+    ['직접 설정했습니다', '제안만 합니다', 'SCHEMA DRIFT', 'Do not run it unasked'])
+  assertCloudRelayed(R)
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), modeBefore)
+  for (const h of HOOKS) assert.ok(!hasExecBit(repo, h), `${h} got an executable bit although another scope sets the path`)
+})
+gtest('GN49 outside a cloud session a global value keeps the local --local verdict: the suggest-only nudge', async () => {
+  const { repo } = s49
+  assertNudge(await s49.result, ['repo-local-global', 'core\\.hooksPath가 UNSET', '제안만 합니다'], ['직접 설정했습니다', '범위가'])
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
+})
+gtest('GN50 cloud session: a worktree-scope core.hooksPath is not overridden and the scope is named', async (t) => {
+  const R = await s50.result
+  // A git that does not read a worktree config reports the local scope here, so the case is a reported SKIP.
+  const scope = git_result(s50.repo, ['config', '--show-scope', '--get', 'core.hooksPath']).stdout
+  if (!scope.startsWith('worktree')) return t.skip('this git does not read a worktree-scope value — not run (reported, not silent)')
+  assertNudge(R, ['repo-cloud-worktree', String.raw`worktree 범위가 core\.hooksPath=/opt/worktree-hooks`, 'The hook wrote nothing'], ['직접 설정했습니다', 'SCHEMA DRIFT'])
+  assert.deepEqual(configLines(s50.repo, 'core.hooksPath'), [])
+})
+gtest('GN51 cloud session: an unreadable per-scope value reports UNKNOWN and writes nothing', async () => {
+  const { repo, modeBefore } = s51
+  assertNudge(await s51.result,
+    ['repo-cloud-scope-unknown', String.raw`범위별 값을 정상적으로 읽을 수 없습니다 \(git config exit 3\)`, 'UNKNOWN, 아무것도 쓰지 않았습니다'], ['직접 설정했습니다', 'UNSET'])
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), modeBefore)
 })

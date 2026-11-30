@@ -867,6 +867,12 @@ export function emit_tail(root, cfg, warns, late) {
     // instruction "update the handoff the emitter named" unambiguous.
     const hint = cfg.handoff.endsWith('/') ? ' — directory: one resume file per work line' : ''
     hc.say(`handoff: ${cfg.handoff}${hint}`)
+  } else if (cfg.handoff_rejected) {
+    // Fixed text, never the raw value. A declaration that safe_path refused is not an absent one (ywr-harness ADR 0251).
+    hc.say('handoff: rejected (unsafe path, see the handoff warning) — the close writes no resume doc')
+  } else {
+    // Fixed text, never a repo value. The close reads it as no handoff and never as a path (ywr-harness ADR 0251).
+    hc.say('handoff: none declared — the close writes no resume doc')
   }
 
   // Printed after the tier, so the hook's output parser, which stops at `review tier:`, never

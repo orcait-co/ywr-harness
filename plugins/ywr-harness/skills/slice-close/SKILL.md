@@ -19,6 +19,22 @@ report.
 
 ## 1. Scope and gates (one command)
 
+**In a cloud session, `CLAUDE_CODE_REMOTE` is exactly `true`: run these first** (ywr-harness ADR 0251). A cloud
+clone has no `origin/HEAD`, and its `origin/<default>` can lag the remote or be absent, as in a single-branch
+clone of a feature branch.
+
+```
+git ls-remote --symref origin HEAD     # the line "ref: refs/heads/<default>	HEAD" names <default>
+git fetch origin +refs/heads/<default>:refs/remotes/origin/<default>
+git remote set-head origin <default>
+```
+
+`<default>` is the part after `refs/heads/`, never `origin/<default>`. An exit 0 with no `ref:` line is a
+failure. The explicit refspec updates `origin/<default>`.
+The `set-head` call with a name makes no network call. A failed command is recorded with its exit code and told
+to the person, never skipped silently. A later command that needs `<default>` does not run after a failure. The
+base stays unknown, as stage 2 says. Any other value of `CLAUDE_CODE_REMOTE` runs none of this.
+
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/harness_gates.mjs"                       # working tree vs HEAD
 node "${CLAUDE_PLUGIN_ROOT}/scripts/harness_gates.mjs" --range <a>..<b>      # slice range ∪ working tree
@@ -45,8 +61,14 @@ Six parts of the emitter's output belong in the close record:
   failed`** is a failure, treated like `scope: FAILED`.
   **→ A claim list, any other form, or no line at all: `reference.md` §Ignored-tree.**
 
-The emitter also prints `review canon:` for stage 2. For stage 5 it prints `handoff:` when the
-repo declares one, and `hooks:` when the repo has a `.githooks/` directory.
+The emitter also prints `review canon:` for stage 2. For stage 5 it prints `handoff:` and, when the repo has
+a `.githooks/` directory, `hooks:`. The `handoff:` line names the declared file or directory. Otherwise it
+reads `none declared — the close writes no resume doc`. It reads `rejected (unsafe path, see the handoff
+warning) — the close writes no resume doc` when `.harness.json` declares a value that the reader refuses.
+Neither form names a path (ywr-harness ADR 0251).
+**In a cloud session, a `none declared` or `rejected` line goes into the close record and the close report.**
+Slice notes live in the git directory of the VM and die with it, so the next session inherits nothing. Say
+that. Ask no question: a headless cloud close has nobody to answer it.
 
 **Run every emitted command and fix failures now**, before the review: mechanical defects never
 reach an LLM reviewer. Record the exact commands and results verbatim for the close record.
@@ -68,8 +90,14 @@ model, at `medium` for both review tiers (ywr-harness ADR 0218), on every sessio
 from the main session with no target. The default target is the branch's commits that `origin/HEAD`
 lacks plus the uncommitted changes, new untracked files included. Before the call, list those
 commits with `git log --oneline origin/HEAD..HEAD`. When `origin/HEAD` does not resolve, the
-command fails: record that the commit list and the review's base are unknown.
-`git remote set-head origin --auto` sets `origin/HEAD` from the remote. When the list holds commits
+command fails: record that the commit list and the review's base are unknown. In a
+shallow clone, whose git directory holds a `shallow` file, the list can omit older commits of the branch.
+At depth 1 the branch tip shares no merge base with `origin/<default>`, so the default diff of `/code-review`
+can fail. Record that the list can be incomplete and that the review's base can be unusable, and tell the
+person. When `/code-review` then fails on the base, record the review as failed, never as passed. This skill
+adds no deepen step.
+Outside a cloud session, `git remote set-head origin --auto` sets `origin/HEAD` from the remote. It fails in a
+single-branch clone. When the list holds commits
 of an earlier slice, pushed to a branch or not, those enter the review too: record that, and give
 their findings buckets like any other. Pass `--max-findings default` as written: `/code-review` keeps a
 `--max-findings` value from an earlier call until that flag resets it, so the close always runs at the
@@ -175,7 +203,7 @@ one site gets a bucket per site:
 and a new mechanism close the same way: steps 1 and 2 above. When you judge that a fix needs more
 review, record the need when you decide it:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/slice_note.mjs" add risk "open item: review <files and lines> of the <file:line> fix; <why>"`.
-Stage 5 puts that note in the handoff as an open item. The next slice that touches those files puts
+Stage 5 puts that note in the handoff as an open item. With no handoff, it goes into the close record. The next slice that touches those files puts
 those hunks in its review. The close record names each fix that went to an open item, or says
 `none`. This is your decision. It is no owner question. The rebase re-arm below is a separate
 rule: it is no re-review of a fix.
@@ -213,7 +241,9 @@ Product files the mapper flags as having no spec owner are spec debt. Register t
 The slice, its handoff update and any regenerated surfaces land in **ONE commit**; the close record
 is written **once**, in that commit's message body (ywr-harness ADR 0090).
 
-- **Handoff**: update the one the emitter named, if declared. A declaration ending in `/` is a
+- **Handoff**: update the one the emitter named. With `handoff: none declared` or `rejected`, write none, and
+  the close record says that. The open facts, risks and `open item:` notes then go into the close record in
+  the commit body, so they survive the VM. A declaration ending in `/` is a
   directory of per-work-line resume files (ywr-harness ADR 0040): update or create the file named after this
   slice's work line, never after a person.
 - **Resume state only** (ywr-harness ADR 0040): the current-state section keeps what changed (one paragraph),
@@ -229,7 +259,8 @@ is written **once**, in that commit's message body (ywr-harness ADR 0090).
   handoff, or the repo declares no handoff, run `show --all` and read those notes too. Each note is the session's own claim, written during the
   slice: input, never proof (ywr-harness ADR 0105). Check each one against the tree and the stage outputs. Keep the decisions, rejected
   options and owner answers that still hold for the record body; put the facts and risks that stay
-  open into the handoff. A risk note that starts with `open item:` becomes an open item there (ywr-harness ADR 0200). Correct or drop a note the tree contradicts, and never let a note stand in
+  open into the handoff, or with no handoff into the close record. A risk note that starts with `open item:`
+  becomes an open item there (ywr-harness ADR 0200). Correct or drop a note the tree contradicts, and never let a note stand in
   for a gate run, the review's findings or the ready report.
 - Regenerate doc surfaces if any ADR/spec source changed (`node docs/build.mjs`), committing
   `index.json` + `INDEX.md` with the change.

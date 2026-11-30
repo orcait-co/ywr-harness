@@ -1725,6 +1725,17 @@ else console.log(captured.includes('review tier: full — critical surface touch
   const repoH2 = newRepo('handoff-file', rep(CFG_H, '"handoff": "docs/handoff/"', '"handoff": "SESSION_HANDOFF.md"'), ['src/tool.py'])
   const rH2 = await gates(repoH2)
   check('H2 a file-form handoff line carries no directory annotation', m(rH2.Out, P`handoff: SESSION_HANDOFF\.md`) && nm(rH2.Out, 'one resume file per work line'), rH2.Out)
+
+  // An empty declaration prints a fixed line, never silence, and the line names no path (ywr-harness ADR 0251).
+  const repoH3 = newRepo('handoff-none', rep(CFG_H, '"handoff": "docs/handoff/"', '"handoff": ""'), ['src/tool.py'])
+  const rH3 = await gates(repoH3)
+  check('H3 an empty handoff declaration prints the none-declared line once, after the tier line', m(rH3.Out, 'handoff: none declared — the close writes no resume doc') && (rH3.Out.match(/^handoff: /gm) ?? []).length === 1 && rH3.Out.indexOf('review tier:') < rH3.Out.indexOf('handoff: none declared') && nm(rH3.Out, 'one resume file per work line'), rH3.Out)
+  check('H3b a declared handoff prints no none-declared line', nm(rH1.Out, 'handoff: none declared') && nm(rH2.Out, 'handoff: none declared'), rH1.Out + rH2.Out)
+
+  // A declaration that the reader refuses is not an absent one. The line says so in fixed text and never echoes the value (ywr-harness ADR 0251).
+  const repoH3c = newRepo('handoff-rejected', rep(CFG_H, '"handoff": "docs/handoff/"', '"handoff": "../outside/x.md"'), ['src/tool.py'])
+  const rH3c = await gates(repoH3c)
+  check('H3c a refused handoff declaration prints the fixed rejected line once, never none-declared and never the raw value', m(rH3c.Out, P`handoff: rejected \(unsafe path, see the handoff warning\) — the close writes no resume doc`) && (rH3c.Out.match(/^handoff: /gm) ?? []).length === 1 && nm(rH3c.Out, 'handoff: none declared') && nm(rH3c.Out, 'handoff: ../outside') && m(rH3c.Out, P`handoff: rejected \(shell metacharacter`), rH3c.Out)
   })
   section('Y', [], async () => {
   // --- Y: fail-loud scope + full-tree audit (ADR 0041) ---------------------------------------------
