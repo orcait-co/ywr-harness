@@ -23,6 +23,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures } from '../lib/selftest-lib.mjs'
+import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'session-start-model-route-guard.mjs')
@@ -35,7 +36,8 @@ const guarded = ['ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL
   'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_ANTHROPIC_AWS',
   'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_EFFORT_LEVEL']
 const pinned = ['CLAUDE_CONFIG_DIR', 'CLAUDE_PROJECT_DIR', 'USERPROFILE', 'HOME']
-const cleared = new Set([...guarded, ...pinned].map(k => k.toUpperCase()))
+// CLAUDE_CODE_REMOTE is cleared too, so a cloud host does not change any expected output (ywr-harness ADR 0248).
+const cleared = new Set([...guarded, ...pinned, 'CLAUDE_CODE_REMOTE'].map(k => k.toUpperCase()))
 
 const fx = fixtureRoot('ssmrg-selftest')
 after(() => removeFixtureRoot(fx))
@@ -277,6 +279,20 @@ test('I1 the hook imports inline() from hook-lib.mjs and defines no copy of its 
   const importsInline = /^import\s*\{[^}]*\binline\b[^}]*\}\s*from\s*'\.\/hook-lib\.mjs'\s*$/im.test(hookText)
   const ownCopy = /^\s*(export\s+)?(function\s+inline\b|(const|let|var)\s+inline\s*=)/im.test(hookText)
   assert.ok(importsInline && !ownCopy, `imports hook-lib inline: ${importsInline} · own copy present: ${ownCopy}`)
+})
+
+// --- cloud session (ywr-harness ADR 0248) ---------------------------------------------------------
+// C1. A cloud session repeats the systemMessage in additionalContext behind the instruction, and nothing else (W1 fixture).
+test('C1 cloud session: the systemMessage-only warning is relayed in additionalContext', () => {
+  const fixture = { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5' } }
+  const L = invokeGuard(fixture)
+  assertWarn(L, [...core, `${B}ANTHROPIC_DEFAULT_SONNET_MODEL=claude-sonnet-5${B} \\(환경변수\\)`], ['ANTHROPIC_MODEL', 'modelOverrides'])
+  const R = invokeGuard({ env: { ...fixture.env, CLAUDE_CODE_REMOTE: 'true' } })
+  const l = JSON.parse(L.out.trim())
+  const want = { ...l, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: RELAY_NEXT_REPLY + '\n' + l.systemMessage } }
+  assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
+  assert.equal(JSON.parse(R.out.trim()).systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
+  assert.deepEqual(JSON.parse(R.out.trim()), want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
 })
 
 // --- registration ------------------------------------------------------------------------------

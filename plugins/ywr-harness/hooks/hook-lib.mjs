@@ -98,8 +98,18 @@ export function readStdin() {
   let s = Buffer.concat(chunks).toString('utf8')
   const bom = String.fromCharCode(0xfeff)
   while (s.startsWith(bom)) s = s.slice(1)
+  payloadEvent = ''
+  try {
+    const p = JSON.parse(s)
+    const e = isObject(p) ? getProp(p, 'hook_event_name') : undefined
+    if (typeof e === 'string') payloadEvent = e
+  } catch { /* an unparseable payload names no event */ }
   return s
 }
+
+// The hook_event_name of the payload that readStdin() read last, so emit() knows the event
+// without each call site naming it (ywr-harness ADR 0248).
+let payloadEvent = ''
 
 /** JSON.parse that fails open: the parsed value, or null for anything unparseable. */
 export function parseJson(text) {
@@ -321,8 +331,36 @@ export function psJoin(parent, child) {
   return path.sep === '\\' ? joined.replace(/\//g, '\\') : joined
 }
 
-/** One compact JSON line on stdout (UTF-8). */
-export function emit(obj) {
+// The events whose hookSpecificOutput.additionalContext is plain model context (hooks reference).
+// Stop and SubagentStop continue the conversation, and SubagentStart reaches a subagent, never the person.
+const CONTEXT_EVENTS = ['SessionStart', 'PostModelSwitch', 'UserPromptSubmit',
+  'UserPromptExpansion', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure']
+
+/** The default relay instruction of a cloud session (ywr-harness ADR 0248). */
+export const RELAY_NEXT_REPLY = 'The person cannot see hook notices in a cloud session. Relay the notice below to the person verbatim in your next reply.'
+
+/**
+ * The output that a cloud session gets (ywr-harness ADR 0248): a non-empty string systemMessage
+ * also goes into additionalContext, after any existing value, preceded by `relay`. The event is
+ * hookSpecificOutput.hookEventName, else `event`. An event outside CONTEXT_EVENTS keeps `obj`.
+ */
+export function cloudRelay(obj, event, relay = RELAY_NEXT_REPLY) {
+  const sys = isObject(obj) ? obj.systemMessage : undefined
+  if (typeof sys !== 'string' || !sys) return obj
+  const hso = isObject(obj.hookSpecificOutput) ? obj.hookSpecificOutput : {}
+  const named = typeof hso.hookEventName === 'string' ? hso.hookEventName : String(event ?? '')
+  const name = CONTEXT_EVENTS.find(e => ieq(e, named))
+  if (!name) return obj
+  const prior = typeof hso.additionalContext === 'string' && hso.additionalContext ? hso.additionalContext + '\n\n' : ''
+  return { ...obj, hookSpecificOutput: { ...hso, hookEventName: typeof hso.hookEventName === 'string' ? hso.hookEventName : name, additionalContext: `${prior}${relay}\n${sys}` } }
+}
+
+/**
+ * One compact JSON line on stdout (UTF-8). When `CLAUDE_CODE_REMOTE` is exactly `true`, the line
+ * is cloudRelay() of `obj` for the payload's event. `relay` replaces the default instruction.
+ */
+export function emit(obj, relay = RELAY_NEXT_REPLY) {
+  const out = process.env.CLAUDE_CODE_REMOTE === 'true' ? cloudRelay(obj, payloadEvent, relay) : obj
   process.stdout.on('error', () => { })
-  process.stdout.write(JSON.stringify(obj) + '\n')
+  process.stdout.write(JSON.stringify(out) + '\n')
 }

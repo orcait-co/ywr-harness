@@ -25,7 +25,8 @@
 // keys and its cache is not a documented read surface. A file that does not parse is skipped, because
 // validating settings is the host's job.
 //
-// Only `systemMessage` speaks. Plain stdout on exit 0 would become session context, so every other path
+// Only `systemMessage` speaks. In a cloud session emit() also relays it through `additionalContext`
+// (ywr-harness ADR 0248). Plain stdout on exit 0 would become session context, so every other path
 // is byte-silent. The matcher skips `clear` and `compact`, which keep the process environment.
 //
 // `--preflight` is the eval runner's refusal (ywr-harness spec 0014 §4.3). It reads the environment only,

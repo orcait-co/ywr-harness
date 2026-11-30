@@ -7,7 +7,8 @@
 //
 // Output is JSON `systemMessage`. ConfigChange stdout never reaches the model, and `additionalContext`
 // is not honored for this event (https://code.claude.com/docs/en/hooks.md). An unparseable payload
-// emits nothing and exits 0.
+// emits nothing and exits 0. The same reference states that ConfigChange discards `systemMessage`
+// too, so the banner may reach nobody (ywr-harness ADR 0248 records the open probe).
 //
 // Payload-authored text goes through inline() (hook-lib.mjs), so a hostile value cannot forge a second
 // `[hook:*]` line in the banner (ywr-harness spec 0006 §3.1). The event name and payload keys compare

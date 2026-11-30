@@ -31,6 +31,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { matchFailures } from '../lib/selftest-lib.mjs'
+import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'agent-model-warn.mjs')
@@ -39,9 +40,16 @@ const LF = ch(10), CR = ch(13)
 const BSU = '\\' + 'u'                       // the two characters that start a JSON unicode escape
 const esc = s => s.replace(/[\\*+?|{[()^$.#\s]/g, '\\$&')   // regex.Escape of .NET, for the characters a path or id carries
 
+// A host cloud session must not change any expected output, so CLAUDE_CODE_REMOTE reaches a child only through `remote` (ywr-harness ADR 0248).
+function hookEnv(remote) {
+  const env = {}
+  for (const [k, v] of Object.entries(process.env)) if (k.toUpperCase() !== 'CLAUDE_CODE_REMOTE') env[k] = v
+  if (remote !== undefined) env.CLAUDE_CODE_REMOTE = remote
+  return env
+}
 // stdin is the text plus one newline. The output is stdout and stderr together.
-function invokeHook(stdin) {
-  const r = spawnSync(process.execPath, [hook], { input: Buffer.from(stdin + '\n', 'utf8'), windowsHide: true })
+function invokeHook(stdin, remote) {
+  const r = spawnSync(process.execPath, [hook], { input: Buffer.from(stdin + '\n', 'utf8'), env: hookEnv(remote), windowsHide: true })
   return { out: (r.stdout?.toString('utf8') ?? '') + (r.stderr?.toString('utf8') ?? ''), exit: r.status }
 }
 function newPayload(toolInput, { tool = 'Agent', event = 'PreToolUse', extra = {} } = {}) {
@@ -382,6 +390,33 @@ test('R1 hooks.json registers this script once: PreToolUse, matcher exactly Agen
     }
   } catch (e) { fails.push(`hooks.json unreadable: ${e.message}`) }
   assert.deepEqual(fails, [], fails.join(' · '))
+})
+
+// C1-C2. A cloud session adds the notice to additionalContext after any hook context, behind the instruction, and nothing else (ywr-harness ADR 0248).
+function assertCloudRelay(L, R, event) {
+  const l = JSON.parse(L.out.trim())
+  const r = JSON.parse(R.out.trim())
+  const prior = l.hookSpecificOutput?.additionalContext
+  const want = { ...l, hookSpecificOutput: { ...l.hookSpecificOutput, hookEventName: event,
+    additionalContext: (prior ? prior + '\n\n' : '') + RELAY_NEXT_REPLY + '\n' + l.systemMessage } }
+  assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
+  assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
+  assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
+}
+// C1. the SCHEMA DRIFT banner has a systemMessage only (D1 fixture)
+test('C1 cloud session: SCHEMA DRIFT (systemMessage only) is relayed in additionalContext', () => {
+  const p = '{"hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":"opus"}'
+  const L = invokeHook(p)
+  assertWarn(L, ['SCHEMA DRIFT', "객체 형태의 'tool_input' 필드가 없어"], ['명시했습니다', 'Nothing was blocked'])
+  assert.equal(JSON.parse(L.out.trim()).hookSpecificOutput, undefined, 'the local drift output carries a context (the case wants a systemMessage-only site)')
+  assertCloudRelay(L, invokeHook(p, 'true'), 'PreToolUse')
+})
+// C2. the warning has both surfaces, so the relay follows the hook's own context (W2 fixture)
+test('C2 cloud session: the model warning (systemMessage + additionalContext) is relayed after the context', () => {
+  const p = newPayload({ subagent_type: 'general-purpose', model: 'claude-opus-5-5', description: 'd', prompt: 'p' })
+  const L = invokeHook(p)
+  assertWarn(L, ["모델을 'claude-opus-5-5' 로", "requested model 'claude-opus-5-5'"], ['SCHEMA DRIFT', "모델을 'opus' 로"])
+  assertCloudRelay(L, invokeHook(p, 'true'), 'PreToolUse')
 })
 
 // META — the wrapper's wiring to the shared empty-MustNotMatch guard: a negative-less case must

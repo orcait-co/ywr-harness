@@ -16,9 +16,16 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'config-change-audit.mjs')
 const ch = (...c) => String.fromCharCode(...c)
 
+// A host cloud session must not change any expected output, so CLAUDE_CODE_REMOTE reaches a child only through `remote` (ywr-harness ADR 0248).
+function hookEnv(remote) {
+  const env = {}
+  for (const [k, v] of Object.entries(process.env)) if (k.toUpperCase() !== 'CLAUDE_CODE_REMOTE') env[k] = v
+  if (remote !== undefined) env.CLAUDE_CODE_REMOTE = remote
+  return env
+}
 // stdin is the text plus one newline. The result joins stdout and stderr.
-function invokeHook(stdin) {
-  const r = spawnSync(process.execPath, [hook], { input: Buffer.from(stdin + '\n', 'utf8'), windowsHide: true })
+function invokeHook(stdin, remote) {
+  const r = spawnSync(process.execPath, [hook], { input: Buffer.from(stdin + '\n', 'utf8'), env: hookEnv(remote), windowsHide: true })
   return { out: (r.stdout?.toString('utf8') ?? '') + (r.stderr?.toString('utf8') ?? ''), exit: r.status }
 }
 
@@ -191,4 +198,13 @@ test('CC16 META', () => {
 test('CC17 META exemption honored', () => {
   const f = systemMessageFailures(metaOut, ['meta probe'], [], 'META: exercises the visible-exemption path so the escape hatch cannot rot unnoticed')
   assert.deepEqual(f, [], '-NoNegative exemption rejected')
+})
+
+// ConfigChange has no additionalContext, so a cloud session gets the same bytes (ywr-harness ADR 0248).
+test('CC18 cloud session: the ConfigChange banner is byte-identical (no relay)', () => {
+  const payload = '{"hook_event_name":"ConfigChange","source":"project_settings"}'
+  const L = invokeHook(payload)
+  const R = invokeHook(payload, 'true')
+  assertSystemMessage(L, [String.raw`\[hook:config-audit\] project_settings 세션 중 변경됨`], ['SCHEMA DRIFT'])
+  assert.deepEqual(R, L, `cloud output differs\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
 })

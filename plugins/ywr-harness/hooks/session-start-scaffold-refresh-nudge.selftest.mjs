@@ -45,6 +45,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures, toRx, innerJobs, shortAlias } from '../lib/selftest-lib.mjs'
 import { git_absent, git_result, git_run, git_objects } from '../scripts/harness_git.mjs'
+import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'session-start-scaffold-refresh-nudge.mjs')
@@ -80,9 +81,13 @@ const jsonOf = (out) => { try { return JSON.parse(out.trim()) } catch { return n
 
 // stdin is the text plus one newline. The result joins stdout and stderr, as `2>&1` does.
 // The run is asynchronous (spawn, not spawnSync) so independent cases overlap their hook starts.
-function invokeHook(stdin, { hookPath = hook, nodeArgs = [], env } = {}) {
+// A host cloud session must not change any expected output, so CLAUDE_CODE_REMOTE reaches the child only through `remote` (ywr-harness ADR 0248).
+function invokeHook(stdin, { hookPath = hook, nodeArgs = [], env = process.env, remote } = {}) {
+  const childEnv = {}
+  for (const [k, v] of Object.entries(env)) if (k.toUpperCase() !== 'CLAUDE_CODE_REMOTE') childEnv[k] = v
+  if (remote !== undefined) childEnv.CLAUDE_CODE_REMOTE = remote
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [...nodeArgs, hookPath], { env, windowsHide: true })
+    const child = spawn(process.execPath, [...nodeArgs, hookPath], { env: childEnv, windowsHide: true })
     const outChunks = []; const errChunks = []
     child.stdout.on('data', (d) => outChunks.push(d))
     child.stderr.on('data', (d) => errChunks.push(d))
@@ -186,6 +191,18 @@ function assertRuleTail({ out }) {
 }
 // The banner and the context of a run that must be a nudge with a context half.
 const halves = (out) => { const j = jsonOf(out); return { j, sys: String(j?.systemMessage ?? ''), ctx: String(j?.hookSpecificOutput?.additionalContext ?? '') } }
+// A cloud session adds the notice to additionalContext after any hook context, behind the instruction, and nothing else (ywr-harness ADR 0248).
+function assertCloudRelay(L, R) {
+  const l = jsonOf(L.out)
+  const r = jsonOf(R.out)
+  assert.ok(l !== null && r !== null, `stdout is not valid JSON\n--- local ---\n${L.out}\n--- cloud ---\n${R.out}`)
+  const prior = l.hookSpecificOutput?.additionalContext
+  const want = { ...l, hookSpecificOutput: { ...l.hookSpecificOutput, hookEventName: 'SessionStart',
+    additionalContext: (prior ? prior + '\n\n' : '') + RELAY_NEXT_REPLY + '\n' + l.systemMessage } }
+  assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
+  assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
+  assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
+}
 
 // The git-dependent cases are a reported SKIP without git, never a silent pass.
 const gtest = gitOk ? test : (name, fn) => test(name, { skip: 'git not on PATH — git-dependent case not run (reported, not silent)' }, fn)
@@ -287,6 +304,9 @@ test('SR2 drifted scaffold at the same version reads as a hand-edit', async () =
       '리프레시: 이 저장소에서', 'NEWER합니다', 'OLDER합니다', 'ADR 0135', '다른 클론'])
 })
 test('SR3 1 hand-edit branch: the rule follows the drift text', async () => { assertRuleTail(await staleRun()) })
+test('SR3b cloud session: the hand-edit nudge is relayed after its drift text and the rule (SR2 fixture)', async () => {
+  assertCloudRelay(await staleRun(), await run(stale, { remote: 'true' }))
+})
 
 // 1b. REPO-AHEAD (ADR 0042): stamp newer than the running plugin, the everyday multi-writer
 //     state (another writer refreshed this repo with a newer release). The advice must flip to
@@ -305,6 +325,9 @@ test('SR4 repo-ahead stamp flips the advice to update-the-plugin', async () => {
       'EXTRACTION DRIFT'])
 })
 test('SR5 1b repo-ahead branch: the rule follows the drift text', async () => { assertRuleTail(await aheadRun()) })
+test('SR5b cloud session: the repo-ahead nudge is relayed after its drift text and the rule (SR4 fixture)', async () => {
+  assertCloudRelay(await aheadRun(), await run(J(fx, 'repo-ahead'), { remote: 'true' }))
+})
 
 // 1c. REPO-BEHIND: stamp older than the running plugin, the one state where the refresh advice
 //     is measured, not guessed. An uncaveated human banner ('re-run is safe:' without
@@ -717,6 +740,12 @@ test('SR38 3d a CLAUDE.md that is no file imports nothing: the full rule, the ca
   }
   assert.deepEqual(canonFails, [], `${canonFails.join(' · ')}\n--- output ---\n${r.out}`)
 })
+// The canon line is a systemMessage beside the rule context, the one output that is not a drift verdict.
+test('SR38b cloud session: the canon line is relayed after the rule context (SR38 fixture)', async () => {
+  const L = await run(cp)
+  assert.ok(canonLine(L.out), 'the SR38 state is gone — the local output is no canon line')
+  assertCloudRelay(L, await run(cp, { remote: 'true' }))
+})
 // Each trap loaded nothing on host 2.1.331 (fact 250): a span over two lines, a ~~~ line inside a backtick
 // fence, an indented block after a blank line. The same canon part follows.
 const fence = '```'
@@ -1077,11 +1106,18 @@ async function newFakeTree(name, placementText) {
 }
 const gLit = "export const GUARDED = [['githooks/post-commit', '.githooks/post-commit']]\nexport const GUARD_MARKER = 'ywr-harness:post-commit'\n"
 const tcOne = "export const TOOLCHAIN = [['scripts/harness/harness_gates.mjs', 'scripts/harness/harness_gates.mjs']]\n"
+const fakeBrokenHook = lazy(() => newFakeTree('fake-broken', "export const TOOLCHAIN = 'not a table'\n" + gLit))
 test('SR78 unreadable placement map reports EXTRACTION DRIFT, not silence', async () => {
   // The stale repo holds slice_note.mjs, yet no rule appears here.
-  assertNudge(await run(stale, { hookPath: await newFakeTree('fake-broken', "export const TOOLCHAIN = 'not a table'\n" + gLit) }),
+  assertNudge(await run(stale, { hookPath: await fakeBrokenHook() }),
     ['EXTRACTION DRIFT', 'UNKNOWN, 확인되지 않았습니다', '배치 맵'],
     ['템플릿과 다릅니다', '제안만 합니다', 'SCHEMA DRIFT', ruleMark])
+})
+test('SR78b cloud session: the EXTRACTION DRIFT banner is relayed in additionalContext (SR78 fixture)', async () => {
+  const hookPath = await fakeBrokenHook()
+  const L = await run(stale, { hookPath })
+  assertNudge(L, ['EXTRACTION DRIFT', '배치 맵'], ['템플릿과 다릅니다', 'SCHEMA DRIFT', ruleMark])
+  assertCloudRelay(L, await run(stale, { hookPath, remote: 'true' }))
 })
 
 // 12b. a partial entry, a pair whose destination is not a string, must fail extraction whole and never
@@ -1349,6 +1385,11 @@ test('SR103 unresolvable root silent and clean', async () => {
 test('SR104 schema drift is reported, not swallowed', async () => {
   assertNudge(await invokeHook(payload({})),
     ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['템플릿과 다릅니다', 'EXTRACTION DRIFT', ruleMark])
+})
+test('SR104b cloud session: the SCHEMA DRIFT banner is relayed in additionalContext (SR104 fixture)', async () => {
+  const L = await invokeHook(payload({}))
+  assertNudge(L, ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['템플릿과 다릅니다', 'EXTRACTION DRIFT', ruleMark])
+  assertCloudRelay(L, await invokeHook(payload({}), { remote: 'true' }))
 })
 
 // 17b. the received-key list sorts case-insensitively, and a null or blank cwd is drift too

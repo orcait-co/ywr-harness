@@ -30,6 +30,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures, runNode } from '../lib/selftest-lib.mjs'
 import { git_result, git_run, which_on_path } from '../scripts/harness_git.mjs'
+import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'session-start-slice-notes.mjs')
@@ -83,10 +84,15 @@ const spyLog = path.join(fx, 'reader-spawns.log')
 
 // stdin is the text plus one newline. The result joins stdout and stderr, like `2>&1`.
 // pathEnv, when given, replaces the PATH of the child only.
-function invokeHook(stdin, { args = [], spyMode = '', pathEnv } = {}) {
+// A host cloud session must not change any expected output, so CLAUDE_CODE_REMOTE reaches the child only through `remote` (ywr-harness ADR 0248).
+function invokeHook(stdin, { args = [], spyMode = '', pathEnv, remote } = {}) {
   const env = {}
-  for (const [k, v] of Object.entries(process.env)) if (!(pathEnv !== undefined && k.toUpperCase() === 'PATH')) env[k] = v
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.toUpperCase() === 'CLAUDE_CODE_REMOTE' || (pathEnv !== undefined && k.toUpperCase() === 'PATH')) continue
+    env[k] = v
+  }
   if (pathEnv !== undefined) env.PATH = pathEnv
+  if (remote !== undefined) env.CLAUDE_CODE_REMOTE = remote
   env.SLICE_SPY_LOG = spyLog
   if (spyMode) env.SLICE_SPY_MODE = spyMode
   else delete env.SLICE_SPY_MODE
@@ -407,4 +413,25 @@ test('SN18 META exemption honored', () => {
 test('SN19 META', () => {
   const { fails } = speaksFailures(metaOut, true, false, ['meta probe'], [], metaExemption)
   assert.ok(!fails.some(f => /no mustNotMatch/i.test(f)), 'noNegative exemption rejected')
+})
+
+// 20-21. A cloud session repeats the systemMessage in additionalContext behind the instruction, and nothing else (ywr-harness ADR 0248).
+function assertCloudRelay(L, R) {
+  const l = JSON.parse(L.out.trim())
+  const r = JSON.parse(R.out.trim())
+  const want = { ...l, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: RELAY_NEXT_REPLY + '\n' + l.systemMessage } }
+  assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
+  assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
+  assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
+}
+test('SN20 cloud session: the SCHEMA DRIFT banner is relayed in additionalContext (SN3 fixture)', () => {
+  const L = invokeHook(newPayload(), { args: spyArgs })
+  assertSpeaks(L, true, false, ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['slice notes', 'additionalContext'])
+  assertCloudRelay(L, invokeHook(newPayload(), { args: spyArgs, remote: 'true' }))
+})
+test('SN21 cloud session: the reader-failure banner is relayed in additionalContext (SN13 fixture)', { skip: gitSkip }, () => {
+  const p = newPayload({ cwd: withNotes })
+  const L = invokeHook(p, { args: spyArgs, spyMode: 'exit3' })
+  assertSpeaks(L, true, false, ['\\[hook:slice-notes\\]', 'exit 3 로 끝났습니다'], ['SCHEMA DRIFT', 'These are this session'])
+  assertCloudRelay(L, invokeHook(p, { args: spyArgs, spyMode: 'exit3', remote: 'true' }))
 })

@@ -36,10 +36,13 @@ const MD_VAR = 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD'
 
 // stdin is the text plus one newline. The output joins stdout and stderr.
 // `md` is the value of MD_VAR for this one call; undefined removes it from the child's environment.
-function invokeHook(stdin, md) {
-  const env = { ...process.env }
+// A host cloud session must not change any expected output, so CLAUDE_CODE_REMOTE reaches the child only through `remote` (ywr-harness ADR 0248).
+function invokeHook(stdin, md, remote) {
+  const env = {}
+  for (const [k, v] of Object.entries(process.env)) if (k.toUpperCase() !== 'CLAUDE_CODE_REMOTE') env[k] = v
   delete env[MD_VAR]
   if (md !== undefined) env[MD_VAR] = md
+  if (remote !== undefined) env.CLAUDE_CODE_REMOTE = remote
   const r = spawnSync(process.execPath, [hook], { input: Buffer.from(stdin + '\n', 'utf8'), env, windowsHide: true })
   return { out: (r.stdout?.toString('utf8') ?? '') + (r.stderr?.toString('utf8') ?? ''), exit: r.status }
 }
@@ -378,4 +381,13 @@ test('DA34 META', () => {
 test('DA35 META exemption honored', () => {
   const f = sysMsgFailures(metaOut, ['meta probe'], [], 'META: exercises the visible-exemption path so the escape hatch cannot rot unnoticed')
   assert.deepEqual(f, [], '-NoNegative exemption rejected')
+})
+
+// DirectoryAdded has no additionalContext, so a cloud session gets the same bytes (ywr-harness ADR 0248).
+test('DA36 cloud session: the DirectoryAdded banner is byte-identical (no relay)', () => {
+  const p = payload({ directory: bare, source: 'slash_command' })
+  const L = invokeHook(p)
+  const R = invokeHook(p, undefined, 'true')
+  assertSysMsg(L, [String.raw`\[hook:dir-added\]`, bareRx], ['SCHEMA DRIFT'])
+  assert.deepEqual(R, L, `cloud output differs\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
 })

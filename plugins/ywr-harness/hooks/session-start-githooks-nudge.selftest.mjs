@@ -27,6 +27,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures } from '../lib/selftest-lib.mjs'
 import { git_absent, git_result, git_run } from '../scripts/harness_git.mjs'
+import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'session-start-githooks-nudge.mjs')
@@ -37,8 +38,12 @@ const win = process.platform === 'win32'
 const gitOk = !git_absent()
 
 // The stdin is the text plus one newline. The result joins stdout and stderr.
-function invokeHook(stdin, { nodeArgs = [], env } = {}) {
-  const r = spawnSync(process.execPath, [...nodeArgs, hook], { input: Buffer.from(stdin + '\n', 'utf8'), env, windowsHide: true })
+// A host cloud session must not change any expected output, so CLAUDE_CODE_REMOTE reaches the child only through `remote` (ywr-harness ADR 0248).
+function invokeHook(stdin, { nodeArgs = [], env = process.env, remote } = {}) {
+  const childEnv = {}
+  for (const [k, v] of Object.entries(env)) if (k.toUpperCase() !== 'CLAUDE_CODE_REMOTE') childEnv[k] = v
+  if (remote !== undefined) childEnv.CLAUDE_CODE_REMOTE = remote
+  const r = spawnSync(process.execPath, [...nodeArgs, hook], { input: Buffer.from(stdin + '\n', 'utf8'), env: childEnv, windowsHide: true })
   return { out: (r.stdout?.toString('utf8') ?? '') + (r.stderr?.toString('utf8') ?? ''), exit: r.status }
 }
 // The child environment with PATH emptied. The node that runs the hook starts by its absolute path,
@@ -209,7 +214,7 @@ test('GN11 6a3 a path carrying U+2028, U+0085 (and a C0 off Windows) is echoed f
 // shim on PATH, so the stand-in is a `node -r` preload that wraps child_process.spawnSync. A
 // `git ... config ...` call answers exit 3 with no output. Its async start throws, so the prefetch
 // keeps nothing and the synchronous read meets the stand-in (ADR 0236).
-gtest('GN12 unreadable config reports UNKNOWN, not a nudge', () => {
+const failConfigStub = lazy(() => {
   const failConfig = path.join(fx, 'git-fail-config.cjs')
   fs.writeFileSync(failConfig, `const cp = require('node:child_process')
 const real = cp.spawnSync
@@ -228,8 +233,11 @@ cp.spawn = function (cmd, args) {
   return realSpawn.apply(this, arguments)
 }
 `)
+  return failConfig
+})
+gtest('GN12 unreadable config reports UNKNOWN, not a nudge', () => {
   // 'repo-unwired' proves that rev-parse still reached the real git.
-  assertNudge(invokeHook(payload({ cwd: unwired }), { nodeArgs: ['-r', failConfig] }),
+  assertNudge(invokeHook(payload({ cwd: unwired }), { nodeArgs: ['-r', failConfigStub()] }),
     ['repo-unwired', '정상적으로 읽을 수 없습니다', 'git config exit 3', 'UNKNOWN, 확인되지 않았습니다'],
     ['UNSET', '제안만 합니다', 'SCHEMA DRIFT'])
 })
@@ -387,4 +395,42 @@ test('GN31 META', () => {
 test('GN32 META exemption honored', () => {
   const f = nudgeFailures(metaOut, ['meta probe'], [], 'META: exercises the visible-exemption path so the escape hatch cannot rot unnoticed')
   assert.deepEqual(f, [], '-NoNegative exemption rejected')
+})
+
+// GN33-GN36. A cloud session adds the notice to additionalContext after any hook context, behind the instruction, and nothing else (ywr-harness ADR 0248).
+// The three hooksPath-state outputs carry the commit-time instruction, written out here so a changed wording fails.
+const RELAY_AT_COMMIT = 'The person cannot see hook notices in a cloud session. This git hooks state recurs in every cloud session, so do not relay the notice below in your next reply. Relay it to the person verbatim before the first commit of this session, also when you make that commit yourself, together with the wiring command when the notice names one.'
+function assertCloudRelay(L, R, instr) {
+  const l = JSON.parse(L.out.trim())
+  const r = JSON.parse(R.out.trim())
+  const prior = l.hookSpecificOutput?.additionalContext
+  const want = { ...l, hookSpecificOutput: { ...l.hookSpecificOutput, hookEventName: 'SessionStart',
+    additionalContext: (prior ? prior + '\n\n' : '') + instr + '\n' + l.systemMessage } }
+  assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
+  assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
+  assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
+}
+test('GN33 cloud session: the SCHEMA DRIFT banner is relayed with the default instruction (GN23 fixture)', () => {
+  const L = invokeHook(payload({}))
+  assertNudge(L, ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['UNSET', String.raw`git config core\.hooksPath`])
+  assertCloudRelay(L, invokeHook(payload({}), { remote: 'true' }), RELAY_NEXT_REPLY)
+})
+test('GN34 cloud session: the no-git UNKNOWN notice is relayed with the commit-time instruction (GN29 fixture)', () => {
+  const p = payload({ cwd: unknownDir })
+  const L = invokeHook(p, { env: envWithoutPath() })
+  assertNudge(L, ['git을 실행할 수 없어', 'UNKNOWN, 확인되지 않았습니다'], ['UNSET', 'SCHEMA DRIFT'])
+  assertCloudRelay(L, invokeHook(p, { env: envWithoutPath(), remote: 'true' }), RELAY_AT_COMMIT)
+})
+gtest('GN35 cloud session: the unreadable-config UNKNOWN notice is relayed with the commit-time instruction (GN12 fixture)', () => {
+  const p = payload({ cwd: unwired })
+  const opts = { nodeArgs: ['-r', failConfigStub()] }
+  const L = invokeHook(p, opts)
+  assertNudge(L, ['repo-unwired', 'git config exit 3', 'UNKNOWN, 확인되지 않았습니다'], ['UNSET', 'SCHEMA DRIFT'])
+  assertCloudRelay(L, invokeHook(p, { ...opts, remote: 'true' }), RELAY_AT_COMMIT)
+})
+gtest('GN36 cloud session: the unset-hooksPath nudge (systemMessage + additionalContext) is relayed after its context (GN1 fixture)', () => {
+  const p = payload({ cwd: unwired })
+  const L = invokeHook(p)
+  assertNudge(L, ['repo-unwired', 'core\\.hooksPath가 UNSET', 'Do not run it unasked'], ['SCHEMA DRIFT', 'UNKNOWN'])
+  assertCloudRelay(L, invokeHook(p, { remote: 'true' }), RELAY_AT_COMMIT)
 })
