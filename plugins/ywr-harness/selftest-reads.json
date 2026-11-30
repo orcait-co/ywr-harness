@@ -33,7 +33,6 @@
     "hooks/directory-added-guard.selftest.mjs": ["hooks/directory-added-guard.mjs", "hooks/hook-lib.mjs", "scripts/harness_git.mjs", "hooks/hooks.json"],
     "hooks/hook-lib.selftest.mjs": ["hooks/hook-lib.mjs", "scripts/harness_git.mjs"],
     "hooks/prerequisites.selftest.mjs": ["hooks/prerequisites.mjs", "hooks/mods.mjs", "hooks/delegation-ledger.mjs", "hooks/decision-prompts.mjs", "hooks/slice-status.mjs"],
-    "hooks/question-notify.selftest.mjs": ["hooks/question-notify.mjs", "hooks/hook-lib.mjs", "scripts/harness_git.mjs", "hooks/hooks.json"],
     "hooks/session-start-githooks-nudge.selftest.mjs": ["hooks/session-start-githooks-nudge.mjs", "hooks/hook-lib.mjs", "scripts/harness_git.mjs", "hooks/hooks.json"],
     "hooks/session-start-slice-notes.selftest.mjs": ["hooks/session-start-slice-notes.mjs", "hooks/hook-lib.mjs", "scripts/harness_git.mjs", "hooks/hooks.json", "scripts/slice_note.mjs", "scripts/harness_config.mjs"],
     "hooks/session-start-model-route-guard.selftest.mjs": ["hooks/session-start-model-route-guard.mjs", "hooks/hook-lib.mjs", "scripts/harness_git.mjs", "hooks/hooks.json"],
