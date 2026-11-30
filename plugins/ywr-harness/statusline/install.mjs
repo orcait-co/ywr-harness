@@ -17,6 +17,7 @@
 // Exit 1 = a CLAUDE_CONFIG_DIR that is set but relative or blank, a canon script missing beside this
 // file, a script that could not be placed, or a settings.json that exists and is not a JSON object.
 // Exit 2 = a usage error (an unknown flag).
+// Exit 3 = a cloud session (CLAUDE_CODE_REMOTE=true): nothing is written (ywr-harness ADR 0246).
 //
 // settings.json is read by hook-lib parseJsonLoose: comments and trailing commas pass, and two keys of
 // one object that differ only by case are refused as unparseable. The command comparison ignores
@@ -45,6 +46,15 @@ function main() {
   }
   const dryRun = args['dry-run']
   const here = path.dirname(fileURLToPath(import.meta.url))
+
+  // A member probe saw a cloud session never run the status line (ywr-harness ADR 0246). Only the
+  // documented value `true` counts.
+  if (process.env.CLAUDE_CODE_REMOTE === 'true') {
+    say('SKIP — cloud session (CLAUDE_CODE_REMOTE=true): nothing written.')
+    say('  The status line shows only in a terminal. A cloud session in the Claude app or on the web does not show it.')
+    say('  Run this installer from a local terminal session instead.')
+    return 3
+  }
 
   // Default target: CLAUDE_CONFIG_DIR when set, else ~/.claude (ywr-harness ADR 0046). An explicit
   // --claude-dir is trusted verbatim. The env var is not: a relative or blank value, such as an

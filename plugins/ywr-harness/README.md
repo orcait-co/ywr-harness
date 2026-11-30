@@ -226,6 +226,10 @@ matched", which is the hardest kind of gate failure to notice.
 node "${CLAUDE_PLUGIN_ROOT}/statusline/install.mjs"     # add --dry-run to preview
 ```
 
+**The status line shows only in a terminal.** A cloud session in the Claude app or on the web does
+not show it. In a cloud session (`CLAUDE_CODE_REMOTE=true`) the installer writes nothing, prints
+that notice and exits 3 (ADR 0246). Run it from a local terminal session.
+
 Renders `location · model · effort · ctx N%/SIZE · 5h N% · 7d N% · ywr-harness vX.Y.Z`, dropping
 the model's `(1M context)` suffix — a session constant costing width on every render — in favour
 of how much of that window is actually gone.

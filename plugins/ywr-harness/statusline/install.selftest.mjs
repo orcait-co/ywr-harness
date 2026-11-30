@@ -25,13 +25,18 @@ const SCRIPT = 'harness-statusline.js'
 const fxBase = fixtureRoot('statusline-install-selftest')
 process.on('exit', () => removeFixtureRoot(fxBase))
 
+// Every run starts without CLAUDE_CODE_REMOTE, because a suite run inside a cloud session would
+// otherwise take the installer's cloud skip in each case. Section J sets the variable itself.
+const baseEnv = { ...process.env }
+delete baseEnv.CLAUDE_CODE_REMOTE
+
 // Stdout and stderr joined. `env` and `cwd` are for the cases that set CLAUDE_CONFIG_DIR.
 function invokeInstall(dir, extra = [], opts = {}) {
-  const r = runNode([install, '--claude-dir', dir, ...extra], opts)
+  const r = runNode([install, '--claude-dir', dir, ...extra], { ...opts, env: opts.env ?? baseEnv })
   return { out: r.stdout + r.stderr, code: r.status }
 }
-function invokeNoFlag(opts) {
-  const r = runNode([install], opts)
+function invokeNoFlag(opts = {}) {
+  const r = runNode([install], { ...opts, env: opts.env ?? baseEnv })
   return { out: r.stdout + r.stderr, code: r.status }
 }
 function newDir(name) {
@@ -46,7 +51,7 @@ function getSettings(dir) {
 }
 const isFile = (p) => { try { return fs.statSync(p).isFile() } catch { return false } }
 const lazy = (fn) => { let done = false; let v; return () => { if (!done) { v = fn(); done = true } return v } }
-const envWith = (name, value) => ({ ...process.env, [name]: value })
+const envWith = (name, value) => ({ ...baseEnv, [name]: value })
 
 let n = 0
 const si = (name, fn) => test(`SI${++n} ${name}`, fn)
@@ -277,4 +282,35 @@ si('I nothing was created at the cwd-relative path', () => assert.ok((iStep(), !
 si('I an explicit -ClaudeDir still installs under the malformed env', () => {
   const { explicit } = iStep()
   assert.ok(explicit.code === 0 && isFile(path.join(j, SCRIPT)), `exit=${explicit.code} ${explicit.out}`)
+})
+
+// --- J: a cloud session (CLAUDE_CODE_REMOTE=true) writes NOTHING and exits 3 (ADR 0246) ----------
+// A cloud session shows no status line. The skip comes before every write, so a target dir that does
+// not exist yet must stay absent, a dry run takes the same skip, and only the exact value `true` counts.
+const jDir = path.join(fxBase, 'cloud-session-target')
+const jLive = path.join(fxBase, 'cloud-false-target')
+const jStep = lazy(() => {
+  const env = envWith('CLAUDE_CODE_REMOTE', 'true')
+  const real = invokeInstall(jDir, [], { env })
+  const dry = invokeInstall(jDir, ['--dry-run'], { env })
+  const noFlag = invokeNoFlag({ env: { ...env, CLAUDE_CONFIG_DIR: jDir } })
+  const notTrue = invokeInstall(jLive, [], { env: envWith('CLAUDE_CODE_REMOTE', 'false') })
+  return { real, dry, noFlag, notTrue }
+})
+si('J a cloud session exits 3', () => assert.equal(jStep().real.code, 3, `exit=${jStep().real.code} out=${jStep().real.out}`))
+si('J the skip names the variable and says nothing was written', () =>
+  assertMatch(jStep().real.out, { mustMatch: ['SKIP', 'CLAUDE_CODE_REMOTE=true', 'nothing written', 'only in a terminal'], mustNotMatch: ['wired', 'created', 'refreshed'] }))
+si('J a cloud session creates no target dir', () => assert.ok((jStep(), !fs.existsSync(jDir)), 'target dir was created'))
+si('J a cloud-session dry run exits 3 with the same skip', () => {
+  const { dry } = jStep()
+  assert.equal(dry.code, 3, `exit=${dry.code} out=${dry.out}`)
+  assertMatch(dry.out, { mustMatch: ['SKIP', 'nothing written'], mustNotMatch: ['would set', 'would create'] })
+})
+si('J a no-flag cloud run exits 3 and writes nothing', () => {
+  const { noFlag } = jStep()
+  assert.ok(noFlag.code === 3 && !fs.existsSync(jDir), `exit=${noFlag.code} out=${noFlag.out}`)
+})
+si('J CLAUDE_CODE_REMOTE=false installs as usual', () => {
+  const { notTrue } = jStep()
+  assert.ok(notTrue.code === 0 && isFile(path.join(jLive, SCRIPT)), `exit=${notTrue.code} out=${notTrue.out}`)
 })
