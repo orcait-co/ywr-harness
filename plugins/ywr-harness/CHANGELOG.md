@@ -16,6 +16,12 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.91.0 — 2026-11-30
+
+- 기다리는 질문을 휴대폰으로도 받을 수 있습니다. 조직 관리 설정이 반영되면 Claude Code 자체의 모바일 푸시가 켜집니다: `inputNeededNotifEnabled`(질문·권한 요청 대기 시 푸시), `agentPushNotifEnabled`(Claude 가 판단해 푸시), `remoteControlAtStartup`(세션 시작 시 Remote Control 연결). 로컬 세션은 Remote Control 이 연결되어 있을 때만 푸시를 보내므로, 모든 세션이 시작할 때 Remote Control 에 연결됩니다. 연결된 세션은 본인 계정의 Claude 앱에만 보입니다. 푸시를 받으려면(선택) 휴대폰에 Claude 앱(iOS 또는 Android)을 설치하고, Claude Code 와 같은 계정·같은 조직으로 로그인한 다음, 앱의 알림을 허용하세요. Claude Code 는 터미널에 포커스가 있거나 최근에 키보드 입력이 있으면 푸시를 보내지 않으므로, 자리에 있을 때는 푸시가 오지 않을 수 있습니다. Windows 의 질문 토스트(`question-notify`)는 그대로 남습니다. 저장소의 프로젝트 설정이나 로컬 설정에서 `remoteControlAtStartup` 을 `false` 로 두면 그 저장소에서는 자동 연결과 푸시가 꺼집니다 (ywr-harness ADR 0257, ywr-harness ADR 0259).
+- 클라우드 세션(`CLAUDE_CODE_REMOTE=true`)에서 세션 시작 훅의 안내를 Claude 가 채팅에 옮겨 적지 않고, 다음 커밋 전에(또는 하네스·설정에 대해 물을 때) 휴대폰 푸시 한 번으로 보냅니다. 채팅으로 옮긴 안내는 클라우드 화면에서 잘 읽히지 않았습니다. 푸시는 `[hook:githooks-nudge]` 같은 훅 표시로 시작하고, 안내에 있는 명령을 담으며, 한 줄 200자 안쪽입니다. 새 버전의 수동 조치 안내도 같은 방식으로 옵니다 (ywr-harness ADR 0253). 그 밖의 훅 안내(에이전트 호출 직전의 `agent-model-warn` 등)는 Claude 의 컨텍스트에만 남고 채팅이나 푸시로 전하지 않습니다. 로컬 터미널 세션의 출력은 그대로입니다 (ywr-harness ADR 0255).
+- scaffold 가 배치하는 CI `harness-gates.yml` 에 `dedupe` 작업을 더했습니다. `main`/`master` 로의 push 런은 같은 커밋(SHA)에서 같은 워크플로가 이미 성공했으면 게이트 작업을 건너뜁니다. pull request 에서 통과한 커밋을 fast-forward 로 올리면 같은 게이트가 두 번 돌아 Actions 사용량을 두 배로 썼습니다. 조회가 실패하면 게이트를 그대로 실행합니다. 이 작업의 토큰 권한은 `actions: read` 뿐입니다. 소비 저장소는 `/ywr-harness:harness-init` 을 다시 실행할 때 받습니다 (ywr-harness ADR 0258).
+
 ## v0.90.1 — 2026-11-30
 
 - `/ywr-harness:slice-close` 의 안내문이 gate emitter 출력의 한 부분을 `ungrouped:` 라는 라벨로 불렀지만, emitter 가 실제로 찍는 줄은 `ungrouped (N file(s) — ...` 입니다. 문구를 그대로 읽으면 "`ungrouped:` 줄이 없으니 gate 없이 지나간 파일도 없다"고 잘못 기록할 수 있었습니다. 안내문의 라벨을 실제 출력과 같은 `ungrouped (` 로 고쳤습니다. emitter 출력은 바뀌지 않았고, CI 와 pre-commit 훅의 파싱도 그대로입니다 (2026-11-30 prompt audit finding 1).

@@ -31,7 +31,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { matchFailures } from '../lib/selftest-lib.mjs'
-import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
+import { RELAY_RECORD_ONLY } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'agent-model-warn.mjs')
@@ -398,7 +398,7 @@ function assertCloudRelay(L, R, event) {
   const r = JSON.parse(R.out.trim())
   const prior = l.hookSpecificOutput?.additionalContext
   const want = { ...l, hookSpecificOutput: { ...l.hookSpecificOutput, hookEventName: event,
-    additionalContext: (prior ? prior + '\n\n' : '') + RELAY_NEXT_REPLY + '\n' + l.systemMessage } }
+    additionalContext: (prior ? prior + '\n\n' : '') + RELAY_RECORD_ONLY + '\n' + l.systemMessage } }
   assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
   assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
   assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)

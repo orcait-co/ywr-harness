@@ -187,9 +187,9 @@ test('HL3 emit writes one compact UTF-8 JSON line, no BOM', () => {
   assert.deepEqual(fails, [], fails.join(' · '))
 })
 
-// The cloud relay (ADR 0248, ADR 0249). The instructions are spelled out here, so a changed wording fails the suite.
-const INSTR = 'The person cannot see hook notices in a cloud session. Relay the notice below to the person verbatim in your next reply.'
-const INSTR_SS = 'The person cannot see hook notices in a cloud session. This notice can recur in every cloud session, so do not relay the notice below unprompted. Relay it to the person verbatim before the next commit of this session, also when you make that commit yourself, even in your next reply. Relay it also when the person asks about the harness or the setup. When the notice names a command, relay that command with it.'
+// The cloud relay (ADR 0248, ADR 0249, ADR 0255). The instructions are spelled out here, so a changed wording fails the suite.
+const INSTR = 'The person cannot see hook notices in a cloud session. The notice below is for your context only. Do not relay it in chat, and send no push for it.'
+const INSTR_SS = 'The person cannot see hook notices in a cloud session, and this notice can recur in every cloud session. Do not relay the notice below in chat unprompted. Before the next commit of this session, also a commit that you make yourself, send it once with PushNotification. Send it also when the person asks about the harness or the setup, and then state the notice in your answer too. The push message starts with the marker that the notice starts with, such as [hook:githooks-nudge]. It keeps a command that the notice names, shortens the rest, and stays on one line under 200 characters. When several hook notices fall due together, combine them into one push. When PushNotification is a deferred tool, load it first. Only when the session has no PushNotification tool at all, relay the notice verbatim in chat at that moment instead.'
 const S = 'notice ' + String.fromCharCode(0xd55c)
 const relayCases = [
   ['sys only on SessionStart takes the SessionStart instruction', { systemMessage: S }, 'SessionStart',
@@ -198,9 +198,9 @@ const relayCases = [
     { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C\n\n' + INSTR_SS + '\n' + S } }],
   ['the SessionStart payload event compares without case', { systemMessage: S }, 'sessionstart',
     { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR_SS + '\n' + S } }],
-  ['PreToolUse takes the next-reply instruction, without case', { systemMessage: S }, 'pretooluse',
+  ['PreToolUse takes the record-only instruction, without case', { systemMessage: S }, 'pretooluse',
     { systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: INSTR + '\n' + S } }],
-  ['UserPromptSubmit takes the next-reply instruction', { systemMessage: S }, 'UserPromptSubmit',
+  ['UserPromptSubmit takes the record-only instruction', { systemMessage: S }, 'UserPromptSubmit',
     { systemMessage: S, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: INSTR + '\n' + S } }],
   ['the hookEventName picks the instruction over the payload event', { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart' } }, 'PreToolUse',
     { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR_SS + '\n' + S } }],
@@ -221,7 +221,16 @@ const relayCases = [
 for (const [name, obj, event, want] of relayCases) {
   test(`HL4 cloudRelay: ${name}`, () => { assert.deepEqual(lib.cloudRelay(obj, event), want) })
 }
-test('HL4 RELAY_NEXT_REPLY is the next-reply instruction text', () => { assert.equal(lib.RELAY_NEXT_REPLY, INSTR) })
+test('HL4 RELAY_RECORD_ONLY is the record-only instruction text', () => { assert.equal(lib.RELAY_RECORD_ONLY, INSTR) })
+test('HL4 the old export RELAY_NEXT_REPLY is gone', () => { assert.equal(lib.RELAY_NEXT_REPLY, undefined) })
+test('HL4 the SessionStart instruction asks for PushNotification and names no verbatim next-reply relay', () => {
+  assert.match(INSTR_SS, /PushNotification/)
+  assert.match(INSTR_SS, /under 200 characters/)
+  assert.match(INSTR_SS, /deferred tool, load it first/)
+  assert.match(INSTR_SS, /combine them into one push/)
+  assert.doesNotMatch(INSTR_SS, /in your next reply/)
+  assert.doesNotMatch(INSTR, /PushNotification/)
+})
 test('HL4 RELAY_SESSION_START is the SessionStart instruction text', () => { assert.equal(lib.RELAY_SESSION_START, INSTR_SS) })
 
 // emit() in a child: the env gate and the event that readStdin() saw.
@@ -231,7 +240,7 @@ const relayed = JSON.stringify({ systemMessage: S, hookSpecificOutput: { hookEve
 test('HL5 emit relays when CLAUDE_CODE_REMOTE is true, with the SessionStart instruction of the payload event', () => {
   assert.equal(runProbe('relay', ss, [sysOnly], 'true').bytes.toString('utf8'), relayed)
 })
-test('HL5 emit relays a PreToolUse payload with the next-reply instruction', () => {
+test('HL5 emit relays a PreToolUse payload with the record-only instruction', () => {
   const want = JSON.stringify({ systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: INSTR + '\n' + S } }) + '\n'
   assert.equal(runProbe('relay', JSON.stringify({ hook_event_name: 'PreToolUse' }), [sysOnly], 'true').bytes.toString('utf8'), want)
 })

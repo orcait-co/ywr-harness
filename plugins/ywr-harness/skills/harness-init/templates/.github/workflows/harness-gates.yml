@@ -35,7 +35,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # push 런은 같은 커밋에서 이미 초록이 된 게이트를 다시 돌리지 않는다(ywr-harness ADR 0258). pull request 에서
+  # 통과한 커밋을 fast-forward 로 올리면 SHA 가 같아 같은 게이트가 두 번 돌고 Actions 분을 두 번 쓴다.
+  # pull_request 와 dispatch 런에서는 이 작업이 건너뛰어져 러너를 띄우지 않는다.
+  dedupe:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # 조회 한 번이므로 5분이면 넉넉하다. 기본값 360분은 멈춘 작업 하나가 6시간을 청구한다(ywr-harness ADR 0123).
+    timeout-minutes: 5
+    # 실행 목록 읽기만 필요하다. 체크아웃하지 않으므로 contents 권한도 주지 않는다.
+    permissions:
+      actions: read
+    outputs:
+      skip: ${{ steps.seen.outputs.skip }}
+    steps:
+      # 같은 워크플로 파일, 같은 head SHA, 결론 success 인 다른 런이 있으면 skip=true 다. pull_request 런의 head_sha 는
+      # 테스트 머지 커밋이 아니라 PR head 다. 조회가 실패하면 skip=false 로 게이트를 돌린다: 중복 실행이 검사 없는
+      # 통과보다 낫다. gh 는 GitHub 호스트 러너에 기본 설치되어 있다.
+      - name: Look for a green run of this workflow on the same commit
+        id: seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          wf="${WORKFLOW_REF%@*}"
+          wf="${wf##*/}"
+          n=$(gh api "repos/$REPO/actions/workflows/$wf/runs?head_sha=$SHA&status=success&per_page=100" --jq "[.workflow_runs[] | select(.id != $RUN_ID)] | length") || n=error
+          case "$n" in
+            ''|*[!0-9]*) echo "dedupe: the run list read failed ($n), so the gates run"; echo "skip=false" >> "$GITHUB_OUTPUT" ;;
+            0) echo "dedupe: no green run of $wf on $SHA, so the gates run"; echo "skip=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "dedupe: $n green run(s) of $wf on $SHA, so the gate job skips"; echo "skip=true" >> "$GITHUB_OUTPUT" ;;
+          esac
+
   gates:
+    needs: dedupe
+    # dedupe 가 건너뛰어졌거나(pull_request, dispatch) 일치하는 런이 없으면 돈다. dedupe 가 실패하면 런이 실패한다.
+    if: ${{ !cancelled() && needs.dedupe.result != 'failure' && needs.dedupe.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     # 없으면 GitHub 기본값 360분이 걸려, 멈춘 게이트 하나가 런마다 6시간을 청구한다(ywr-harness ADR 0123).
     # 60분은 정본 런(4–8분 실측)의 7배 이상이라 소비 레포의 테스트 게이트에도 여유가 있다 — 넘으면 GitHub 이

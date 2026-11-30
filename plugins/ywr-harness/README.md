@@ -49,10 +49,17 @@ calls the scripts directly and never goes through the host's component registry.
 
 A cloud session (`CLAUDE_CODE_REMOTE=true`) shows no hook `systemMessage` line. There, every hook on a
 `SessionStart` or `PreToolUse` event also hands its notice to Claude through `additionalContext`, with an
-instruction to relay it verbatim (ADR 0248). A `SessionStart` notice can recur in every cloud session, so Claude
-relays it before the next commit of the session, or when the person asks about the harness or the setup. A
-command that the notice names goes with it. A `PreToolUse` notice goes in the next reply (ADR 0249). A
-terminal session's output is unchanged.
+instruction (ADR 0248). A `SessionStart` notice can recur in every cloud session, so Claude does not repeat it in
+chat. Claude sends it once as a phone push before the next commit of the session, or when the person asks about
+the harness or the setup (ADR 0249, ADR 0255). The push starts with the hook marker, such as
+`[hook:githooks-nudge]`, and keeps a command that the notice names. A `PreToolUse` notice stays in Claude's
+context only. A terminal session's output is unchanged.
+
+A question that waits for your answer can also reach your phone through Claude Code's own mobile push (ADR 0257).
+The managed settings turn on `inputNeededNotifEnabled`, `agentPushNotifEnabled` and `remoteControlAtStartup`.
+You need the Claude mobile app, signed in to the same organization, with notifications allowed. Claude Code skips
+the push while you focus the terminal or type, so at the desk the `question-notify` toast is the signal on
+Windows (ADR 0259).
 
 ### Hooks modules (Claude Mods)
 
@@ -101,7 +108,7 @@ is on, Claude and its subagents cannot edit `.harness.json` or a declared prompt
 tools, and the switch file is never theirs to write, on or off. A shell command can still write
 them, so the typed `on` also hashes `.harness.json` and every declared prompt file into the session's
 memory: a stage whose inputs changed since then, or a session where nobody typed `on` (a new session,
-`--resume`, a plugin reload), gets no prompt and no side check, only a one-line notice and a toast.
+`--resume`, a plugin reload), gets no prompt and no side check, only a one-line notice.
 Type `on` again after checking the change; its reply names the inputs that differ from the baseline it
 replaces. The check holds inside one session only: each `on` trusts the files as they are on disk, so a
 loop launcher that sends `on` at every new session accepts whatever an earlier session wrote through a
@@ -380,7 +387,7 @@ is the suite engine of both runners (ADR 0231) — import them, do not run them.
   start on a member machine — the host reports a hook error and never a blocked call, since no
   hook can block; the selftest runner is itself a Node program, so it does not start without `node`.
 - `pwsh` (PowerShell 7+) — not needed. No hook, skill script or selftest starts it (ywr-harness ADR 0220,
-  ywr-harness ADR 0240), so the prerequisite check does not name it. On Windows the question-notify hook and two
+  ywr-harness ADR 0240), so the prerequisite check does not name it. On Windows the question-notify hook and three
   Windows-only selftest cases start the OS Windows PowerShell 5.1 by its absolute path.
 - `python` — no script of the plugin runs it since 0.85.0 (ADR 0223). A repository that took an older scaffold keeps its
   `scripts/harness/*.py` files; `/ywr-harness:harness-init` names each one with a `retired:` line and never deletes it.

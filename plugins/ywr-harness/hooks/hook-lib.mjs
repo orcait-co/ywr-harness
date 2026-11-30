@@ -336,14 +336,14 @@ export function psJoin(parent, child) {
 const CONTEXT_EVENTS = ['SessionStart', 'PostModelSwitch', 'UserPromptSubmit',
   'UserPromptExpansion', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure']
 
-/** The relay instruction of an event other than SessionStart in a cloud session (ywr-harness ADR 0248). */
-export const RELAY_NEXT_REPLY = 'The person cannot see hook notices in a cloud session. Relay the notice below to the person verbatim in your next reply.'
+/** The relay instruction of an event other than SessionStart in a cloud session: record only (ywr-harness ADR 0255 decision 4). */
+export const RELAY_RECORD_ONLY = 'The person cannot see hook notices in a cloud session. The notice below is for your context only. Do not relay it in chat, and send no push for it.'
 
-/** The relay instruction of SessionStart in a cloud session, whose notices can recur at each session start (ywr-harness ADR 0249). */
-export const RELAY_SESSION_START = 'The person cannot see hook notices in a cloud session. This notice can recur in every cloud session, so do not relay the notice below unprompted. Relay it to the person verbatim before the next commit of this session, also when you make that commit yourself, even in your next reply. Relay it also when the person asks about the harness or the setup. When the notice names a command, relay that command with it.'
+/** The relay instruction of SessionStart in a cloud session: one push before the next commit (ywr-harness ADR 0249, ywr-harness ADR 0255). The 200-character cap is the PushNotification limit. */
+export const RELAY_SESSION_START = 'The person cannot see hook notices in a cloud session, and this notice can recur in every cloud session. Do not relay the notice below in chat unprompted. Before the next commit of this session, also a commit that you make yourself, send it once with PushNotification. Send it also when the person asks about the harness or the setup, and then state the notice in your answer too. The push message starts with the marker that the notice starts with, such as [hook:githooks-nudge]. It keeps a command that the notice names, shortens the rest, and stays on one line under 200 characters. When several hook notices fall due together, combine them into one push. When PushNotification is a deferred tool, load it first. Only when the session has no PushNotification tool at all, relay the notice verbatim in chat at that moment instead.'
 
 /**
- * The output that a cloud session gets (ywr-harness ADR 0248, ywr-harness ADR 0249): a non-empty string
+ * The output that a cloud session gets (ywr-harness ADR 0248, ywr-harness ADR 0255): a non-empty string
  * systemMessage also goes into additionalContext, after any existing value, preceded by the relay
  * instruction of its event. The event is hookSpecificOutput.hookEventName, else `event`. An event
  * outside CONTEXT_EVENTS keeps `obj`.
@@ -355,7 +355,7 @@ export function cloudRelay(obj, event) {
   const named = typeof hso.hookEventName === 'string' ? hso.hookEventName : String(event ?? '')
   const name = CONTEXT_EVENTS.find(e => ieq(e, named))
   if (!name) return obj
-  const relay = name === 'SessionStart' ? RELAY_SESSION_START : RELAY_NEXT_REPLY
+  const relay = name === 'SessionStart' ? RELAY_SESSION_START : RELAY_RECORD_ONLY
   const prior = typeof hso.additionalContext === 'string' && hso.additionalContext ? hso.additionalContext + '\n\n' : ''
   return { ...obj, hookSpecificOutput: { ...hso, hookEventName: typeof hso.hookEventName === 'string' ? hso.hookEventName : name, additionalContext: `${prior}${relay}\n${sys}` } }
 }
