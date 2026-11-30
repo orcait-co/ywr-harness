@@ -16,6 +16,10 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.93.1 — 2026-12-01
+
+- 플러그인 동작은 바뀌지 않았습니다. 플러그인 안의 테스트가 더 이상 Windows PowerShell 5.1 을 띄우지 않습니다. 잠긴 파일을 다루는 검사(`harness-init` 의 잠긴 seed 파일, 버전 안내 훅의 상태 파일 쓰기 재시도)는 이제 실제 잠금 대신 Node 에서 잠금 오류를 흉내 내며, Windows 뿐 아니라 모든 OS 에서 돕니다. 이제 하네스의 어떤 훅, 스크립트, 테스트도 PowerShell 을 띄우지 않습니다 (ywr-harness ADR 0264).
+
 ## v0.93.0 — 2026-12-01
 
 - `.harness.json` 에서 고를 수 있는 runner 목록에서 `pwsh` 를 뺐습니다. 이제 목록은 `python-uv`, `python`, `poetry`, `node` 넷입니다. 플러그인은 더 이상 PowerShell 7 을 띄우지 않습니다. `pwsh` 를 선언한 script gate 는 경고와 함께 빠지고, artifact check 는 `artifact: VIOLATION` 으로 보고되며 실행되지 않고, `verify.runner` 가 `pwsh` 이면 경고와 함께 `python` 으로 바뀝니다. `.ps1` gate 나 verify 스크립트를 쓰는 저장소는 그 스크립트를 목록에 있는 runner(보통 `node` 의 `.mjs`)로 옮기고 `.harness.json` 의 `runner` 를 바꾸세요. 두 조직에서 `pwsh` 를 선언한 저장소는 `orcait-co/oexp` 하나였습니다 (ywr-harness ADR 0263).

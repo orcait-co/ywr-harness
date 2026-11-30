@@ -160,7 +160,7 @@ function invokeNodeScript(scriptPath, nodeArgs = [], env = {}) {
 }
 // The same contract for a section: the child runs asynchronously, through the pool, so other sections go on while
 // it works. The 300 s bound, the UTF-8 decode and the crash trailer are the sync form's.
-async function invokeNodeScriptA(scriptPath, nodeArgs = [], env = {}) {
+async function invokeNodeScriptA(scriptPath, nodeArgs = [], env = {}, nodeOptions = []) {
   if (!isFile(scriptPath)) return { out: `script not found: ${scriptPath}`, code: -1, aborted: true }
   await acquire()
   const t0 = performance.now()
@@ -168,7 +168,7 @@ async function invokeNodeScriptA(scriptPath, nodeArgs = [], env = {}) {
     const r = await new Promise((resolve) => {
       const out = [], err = []
       let timedOut = false
-      const child = spawn(process.execPath, [scriptPath, ...nodeArgs], { env: childEnv(env), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(process.execPath, [...nodeOptions, scriptPath, ...nodeArgs], { env: childEnv(env), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
       const timer = setTimeout(() => { timedOut = true; child.kill() }, 300000)
       child.stdout.on('data', (d) => out.push(d))
       child.stderr.on('data', (d) => err.push(d))
@@ -248,20 +248,6 @@ function getHooksPath(repo) {
   return r.status !== 0 ? '' : r.stdout.trim()
 }
 const hooksLine = (run) => run.out.split('\n').filter((l) => m(l, R`\bhooks:`)).join(' ')
-
-// --- Windows PowerShell 5.1, for the one case that needs a process that holds a file open -------------------
-// Case T6 holds a file open from PowerShell, because Node cannot open a file without sharing. Windows ships
-// 5.1, so the case starts it by absolute path under SystemRoot and never looks on PATH (ADR 0240).
-function resolveWinPowerShell() {
-  if (!WIN) return ''
-  const root = String(process.env.SystemRoot ?? process.env.windir ?? '').trim()
-  if (!root || !path.isAbsolute(root)) return ''
-  const p = path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  try { return fs.statSync(p).isFile() ? p : '' } catch { return '' }
-}
-const WINPS = resolveWinPowerShell()
-const NO_WINPS = WINPS ? false : 'powershell.exe absent under SystemRoot (reported, not silent) — case T6 holds the file open from a Windows PowerShell process'
-const psq = (s) => `'${String(s).replace(/'/gu, "''")}'`
 
 // ======================================================================================================
 // Z0: the contracts the child-process adapter rests on
@@ -1184,41 +1170,33 @@ T('T4 complete seeds (with repo-only additions) carry no note', () => ok(secT4()
 const secT5 = section(async () => { const t5 = target('seed-bad-json'); write(path.join(t5, '.harness.json'), '{ not json'); return { rT5: await runInitA(['-Target', t5]) } })
 T('T5 unparseable seed: probe skip is reported, run exits 0', () => ok(secT5().rT5.code === 0 && m(secT5().rT5.out, 'drift probe skipped'), `exit=${secT5().rT5.code} out=${secT5().rT5.out}`))
 
-// T6: an UNREADABLE line-based seed must not abort the run: an uncaught throw from the probe's read
-// of a locked seed would turn a successful placement into a non-zero exit. Windows-gated: the
-// exclusive-share lock that forces the read failure is mandatory there and advisory on POSIX (the
-// local Windows runner and a dispatched windows-latest run cover it, ywr-harness ADR 0245). Node cannot open a file with no sharing, so a Windows PowerShell child holds the lock
-// (FileShare.None) while init runs.
-const T6SKIP = WIN ? NO_WINPS : 'POSIX — FileShare.None is advisory there; a Windows run covers this case'
-function withExclusiveLock(file, fn) {
-  const script = `$f = [IO.File]::Open(${psq(file)}, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None); [Console]::Out.WriteLine('locked'); [Console]::Out.Flush(); [void][Console]::In.ReadLine(); $f.Dispose()`
-  const child = spawn(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
-  const ended = new Promise((resolve) => child.on('exit', resolve))
-  return new Promise((resolve, reject) => {
-    let buf = ''
-    let released = false
-    child.on('error', reject)
-    child.stdout.on('data', (d) => {
-      buf += d
-      if (released || !buf.includes('locked')) return
-      released = true
-      Promise.resolve().then(fn).then((res) => { child.kill(); return ended.then(() => resolve(res)) },
-        (err) => { child.kill(); return ended.then(() => reject(err)) })
-    })
-    child.on('exit', () => { if (!released) reject(new Error(`the lock holder ended before it held the lock: ${buf}`)) })
-  })
-}
+// T6: a seed read that fails with the EBUSY of a Windows lock is a reported probe skip, injected by preload (ADR 0264).
+const t6Preload = path.join(fxBase, 't6-read-gate.cjs')
+write(t6Preload, [
+  "const fs = require('fs')",
+  "const path = require('path')",
+  'const real = fs.readFileSync',
+  'const norm = (p) => path.resolve(String(p)).toLowerCase()',
+  'const target = norm(process.env.T6_LOCKED)',
+  'fs.readFileSync = function (p) {',
+  "  if (typeof p === 'string' && norm(p) === target) {",
+  "    throw Object.assign(new Error('EBUSY: resource busy or locked, open ' + JSON.stringify(String(p))), { code: 'EBUSY', syscall: 'open', path: String(p) })",
+  '  }',
+  '  return real.apply(this, arguments)',
+  '}',
+  '',
+].join('\n'))
 const secT6 = section(async () => {
   const t6 = target('seed-locked')
   const ga = path.join(t6, '.gitattributes')
   write(ga, '* text=auto eol=lf\n')
-  return { rT6: await withExclusiveLock(ga, () => runInitA(['-Target', t6])) }
-}, { enabled: !T6SKIP })
+  return { rT6: await invokeNodeScriptA(init, convertToInitArgv(['-Target', t6]), { T6_LOCKED: ga }, ['--require', t6Preload]) }
+})
 T('T6 a locked line-based seed is a reported probe skip, run exits 0', () => {
   const { rT6 } = secT6()
   ok(rT6.code === 0 && m(rT6.out, 'drift probe skipped: seed or template could not be read'), `exit=${rT6.code} out=${rT6.out}`)
-}, { skip: T6SKIP })
-T('T6 the run still completes its tail reports (stamp line present)', () => { const { rT6 } = secT6(); ok(m(rT6.out, 'stamp: '), rT6.out) }, { skip: T6SKIP })
+})
+T('T6 the run still completes its tail reports (stamp line present)', () => { const { rT6 } = secT6(); ok(m(rT6.out, 'stamp: '), rT6.out) })
 
 // T7: the root .gitignore joins the line-based drift probe (ADR 0053) — an existing ignore
 // missing template lines gets the count + first example, and is never merged into.

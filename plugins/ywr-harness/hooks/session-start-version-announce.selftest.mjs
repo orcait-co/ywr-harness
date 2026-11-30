@@ -21,8 +21,7 @@
 // keep their IDs. Patterns follow toRx in lib/selftest-lib.mjs and match case-insensitively.
 //
 // Node opens every file with FileShare.Delete, so it cannot hold a file against a rename. The
-// Windows rename cases start a Windows PowerShell child that holds the state file open, and the
-// child releases it on the suite's signal.
+// rename cases inject the failure through a preload (ADR 0264).
 //
 // The seed fixture notes carry CRLF, so the CHANGELOG reader meets both line ends.
 //
@@ -213,7 +212,7 @@ fs.writeFileSync(seedDriver, [
   "process.stdout.write(String(m.newStateExclusive(process.argv[3], process.argv[4], '9.9.9')))",
   '',
 ].join('\n'))
-const runDriver = args => { const r = runNode(args); return `${r.stdout}${r.stderr}`.trim() }
+const runDriver = (args, env) => { const r = runNode(args, { env }); return `${r.stdout}${r.stderr}`.trim() }
 const seedOnExisting = memo(() => runDriver([seedDriver, hook, stateDirPath, stateFile]))
 vt('exclusive seed: newStateExclusive is exported by the hook module', () => {
   assert.notEqual(seedOnExisting(), 'MISSING', 'function not exported — the first-run seed is no longer an exclusive create')
@@ -446,21 +445,11 @@ vt('race: no temp file left behind', async () => {
   assert.equal(tmp.length, 0, `left: ${tmp.join(', ')}`)
 })
 
-// Windows: a rename onto the state file fails while another handle holds it open without
-// FILE_SHARE_DELETE, as a concurrent writer's rename or an antivirus scan does. The hook retries
-// those codes (5 attempts, 10 to 50 ms apart). A hold that ends inside the window still records the
-// state and says nothing about a failed record. A hold that outlives the retries keeps the visible
-// may-repeat note and the old state. The hold opens before the hook starts, so the rename's first
-// attempt lands inside it. Other platforms rename over an open file, so those cases skip.
-// No case rests on wall-clock time, because a short hold against the retry sleeps is a timing race.
-// A preload wraps fs.renameSync for the state file only and logs each attempt. With the handshake,
-// the first failed attempt signals the suite and waits for its release marker, and the suite
-// releases the hold first, so the retry after it lands. Without the handshake the hold lasts until
-// the hook exits, so every retry fails. The 60 s bounds are hang guards, never a race window.
-const winSkip = isWin ? false : 'a rename over an open file only fails on Windows'
+// The rename preload injects a held-file failure while the hold marker exists, with no PowerShell (ADR 0264).
 const lockDir = path.join(fx, 'lock8g')
 fs.mkdirSync(lockDir, { recursive: true })
 const lockPreload = path.join(lockDir, 'rename-gate.cjs')
+const lockHeld = path.join(lockDir, 'held')
 const lockSignal = path.join(lockDir, 'first-fail')
 const lockRelease = path.join(lockDir, 'released')
 const lockLog = path.join(lockDir, 'renames.log')
@@ -470,10 +459,15 @@ const real = fs.renameSync
 const e = process.env
 const norm = p => path.resolve(String(p)).toLowerCase()
 const target = norm(e.SSVA_LOCK_TARGET)
+const heldCode = () => { try { return fs.readFileSync(e.SSVA_LOCK_HELD, 'utf8').trim() } catch { return '' } }
 let signalled = false
 fs.renameSync = function (from, to) {
   if (norm(to) !== target) return real.apply(this, arguments)
-  try { real.apply(this, arguments) } catch (err) {
+  try {
+    const code = heldCode()
+    if (code) throw Object.assign(new Error(code + ': injected hold, rename ' + from + ' -> ' + to), { code, syscall: 'rename', path: String(from), dest: String(to) })
+    real.apply(this, arguments)
+  } catch (err) {
     fs.appendFileSync(e.SSVA_LOCK_LOG, 'fail ' + (err && err.code) + '\n')
     if (e.SSVA_LOCK_HANDSHAKE === '1' && !signalled) {
       signalled = true
@@ -487,32 +481,19 @@ fs.renameSync = function (from, to) {
   fs.appendFileSync(e.SSVA_LOCK_LOG, 'ok\n')
 }
 `)
-// Holds `file` open for reading with FileShare.Read only, in a Windows PowerShell child that signals
-// `held` and then waits for a line on its stdin. release() ends the hold and waits for the child.
-async function holdFile(file) {
-  const ps = path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  const script = "$f=[IO.File]::Open($env:SSVA_HOLD,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);" +
-    "[Console]::Out.WriteLine('held');[Console]::Out.Flush();[void][Console]::In.ReadLine();$f.Dispose()"
-  const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-Command', script], { env: { ...process.env, SSVA_HOLD: file }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-  child.stdin.on('error', () => { })
-  const closed = new Promise(resolve => child.on('close', resolve))
-  const guard = setTimeout(() => { try { child.kill() } catch { /* gone */ } }, 60000)
-  const held = await new Promise((resolve, reject) => {
-    let buf = ''
-    child.stdout.on('data', d => { buf += d.toString('utf8'); if (/held/.test(buf)) resolve(true) })
-    child.on('error', reject)
-    child.on('close', () => resolve(false))
-  })
-  if (!held) { clearTimeout(guard); throw new Error('the lock holder did not report the hold') }
-  return { release: async () => { child.stdin.write('\n'); child.stdin.end(); await closed; clearTimeout(guard) } }
-}
-async function invokeHookWhileLocked({ handshake = false } = {}) {
+// The environment that arms the preload for one child. The handshake applies to the hook runs only.
+const lockEnv = (handshake = false) => ({ SSVA_LOCK_TARGET: stateFile, SSVA_LOCK_HELD: lockHeld, SSVA_LOCK_LOG: lockLog, SSVA_LOCK_SIGNAL: lockSignal, SSVA_LOCK_RELEASE: lockRelease, SSVA_LOCK_HANDSHAKE: handshake ? '1' : '0' })
+// Starts a hold: each rename onto the state file fails with `code` until release() removes the marker.
+function holdFile(code) {
   for (const f of [lockSignal, lockRelease, lockLog]) fs.rmSync(f, { force: true })
-  const hold = await holdFile(stateFile)
+  fs.writeFileSync(lockHeld, code)
+  return { release: () => fs.rmSync(lockHeld, { force: true }) }
+}
+async function invokeHookWhileLocked({ code, handshake = false }) {
+  const hold = holdFile(code)
   let run
   try {
-    const extra = { SSVA_LOCK_TARGET: stateFile, SSVA_LOCK_LOG: lockLog, SSVA_LOCK_SIGNAL: lockSignal, SSVA_LOCK_RELEASE: lockRelease, SSVA_LOCK_HANDSHAKE: handshake ? '1' : '0' }
-    run = startCollected(process.execPath, ['--require', lockPreload, hook], { env: hookEnv({ extra }), input: newPayload() })
+    run = startCollected(process.execPath, ['--require', lockPreload, hook], { env: hookEnv({ extra: lockEnv(handshake) }), input: newPayload() })
     if (handshake) {
       let exited = false
       run.done.then(() => { exited = true })
@@ -522,51 +503,51 @@ async function invokeHookWhileLocked({ handshake = false } = {}) {
       await run.done
     }
   } finally {
-    await hold.release()
+    hold.release()
     if (handshake) fs.writeFileSync(lockRelease, '')
   }
   const res = await run.done
   const renameLog = fs.existsSync(lockLog) ? fs.readFileSync(lockLog, 'utf8').split(/\r?\n/).filter(l => l !== '') : []
   return { r: { out: res.out, exit: res.code }, renameLog }
 }
-const transientRun = memo(async () => { setState('2.4.0'); const x = await invokeHookWhileLocked({ handshake: true }); return { ...x, state: getState(), tmpLeft: tmpFilesIn(stateDirPath) } })
+const transientRun = memo(async () => { setState('2.4.0'); const x = await invokeHookWhileLocked({ code: 'EBUSY', handshake: true }); return { ...x, state: getState(), tmpLeft: tmpFilesIn(stateDirPath) } })
 vt('transient lock on the state file: retried, announces with no failed-record note', async () => {
   assertAnnounce((await transientRun()).r, ['v2\\.4\\.0 → v2\\.5\\.0'], ['기록 실패', '반복될 수 있습니다'])
-}, { skip: winSkip })
+})
 vt('transient lock: the first rename failed under the hold, a retry landed', async () => {
   const log = (await transientRun()).renameLog
-  assert.ok(log.length >= 2 && /^fail (EPERM|EACCES|EBUSY)$/i.test(log[0]) && log.at(-1) === 'ok', `rename log: [${log.join(' | ')}] (want a failed first attempt, then ok)`)
-}, { skip: winSkip })
+  assert.ok(log.length >= 2 && log[0] === 'fail EBUSY' && log.at(-1) === 'ok', `rename log: [${log.join(' | ')}] (want fail EBUSY first, then ok)`)
+})
 vt('transient lock: the state landed', async () => {
   const s = (await transientRun()).state
   assert.equal(s, '2.5.0', `state reads [${s}] (want 2.5.0)`)
-}, { skip: winSkip })
+})
 vt('transient lock: no temp file left behind', async () => {
   const left = (await transientRun()).tmpLeft
   assert.equal(left.length, 0, `left: ${left.join(', ')}`)
-}, { skip: winSkip })
+})
 
-const outlivedRun = memo(async () => { setState('2.4.0'); const x = await invokeHookWhileLocked(); return { ...x, state: getState(), tmpLeft: tmpFilesIn(stateDirPath) } })
+const outlivedRun = memo(async () => { setState('2.4.0'); const x = await invokeHookWhileLocked({ code: 'EPERM' }); return { ...x, state: getState(), tmpLeft: tmpFilesIn(stateDirPath) } })
 vt('lock outliving the retries: announces WITH the may-repeat note', async () => {
   assertAnnounce((await outlivedRun()).r, ['v2\\.4\\.0 → v2\\.5\\.0', '기록 실패', '반복될 수 있습니다'], ['버전으로 읽을 수 없습니다'])
-}, { skip: winSkip })
+})
 vt('lock outliving the retries: all 5 renames failed', async () => {
   const log = (await outlivedRun()).renameLog
-  assert.ok(log.length === 5 && log.filter(l => !/^fail (EPERM|EACCES|EBUSY)$/i.test(l)).length === 0, `rename log: [${log.join(' | ')}] (want 5 failed attempts, landState's cap)`)
-}, { skip: winSkip })
+  assert.ok(log.length === 5 && log.every(l => l === 'fail EPERM'), `rename log: [${log.join(' | ')}] (want 5 × fail EPERM, landState's cap)`)
+})
 vt('lock outliving the retries: state untouched', async () => {
   const s = (await outlivedRun()).state
   assert.equal(s, '2.4.0', `state reads [${s}] (want 2.4.0)`)
-}, { skip: winSkip })
+})
 vt('lock outliving the retries: no temp file left behind', async () => {
   const left = (await outlivedRun()).tmpLeft
   assert.equal(left.length, 0, `left: ${left.join(', ')}`)
-}, { skip: winSkip })
+})
 
 // Another writer landed it: when the rename keeps failing but the target already holds exactly
 // the value being written, landState succeeds and removes its temp file. A target that holds
-// anything else throws, the failure row. The call goes through the module's `?lib` import with the
-// target held open (FileShare.Read) for the whole call, so it is deterministic.
+// anything else throws, the failure row. The call goes through the module's `?lib` import under the
+// rename preload, with the hold in place for the whole call, so it is deterministic.
 const landDriver = path.join(fx, 'land-driver.mjs')
 fs.writeFileSync(landDriver, [
   "import fs from 'node:fs'",
@@ -581,14 +562,14 @@ for (const c of [{ held: '2.5.0', want: 'landed tmp=False' }, { held: '2.4.0', w
   vt(`landState with the target holding [${c.held}]: ${c.want}`, async () => {
     setState(c.held)
     const drvTmp = path.join(stateDirPath, 'announced-version.drv.tmp')
-    const hold = await holdFile(stateFile)
+    const hold = holdFile('EPERM')
     let r
-    try { r = runDriver([landDriver, hook, stateFile, drvTmp, '2.5.0']) } finally { await hold.release() }
+    try { r = runDriver(['--require', lockPreload, landDriver, hook, stateFile, drvTmp, '2.5.0'], { ...process.env, ...lockEnv() }) } finally { hold.release() }
     fs.rmSync(drvTmp, { force: true })
     if (c.held === '2.4.0') setState('2.5.0')   // the confinement sweep below needs the state file in place
     // The driver prints JavaScript booleans ('false'), and the want strings spell them 'False', so the compare ignores case.
     assert.equal(r.toLowerCase(), c.want.toLowerCase(), `got [${r}]`)
-  }, { skip: winSkip })
+  })
 }
 
 // An unreadable own plugin.json is reported, never silent, because a plugin that cannot read its
