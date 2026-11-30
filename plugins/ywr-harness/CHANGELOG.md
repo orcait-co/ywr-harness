@@ -12,6 +12,10 @@
 > 일치할 것, 위 링크가 안내 훅이 인쇄하는 링크와 일치할 것. 정렬·날짜·불릿 형식은 검사되지
 > 않는 컨벤션이며, 깨지면 세션 시작 안내가 불릿 없는 형태로 조용히 저하됩니다.
 
+## v0.89.16 — 2026-11-30
+
+- v0.89.15 에서 고친 `docs/prompts/review-start.md` 의 옛 문장("No fix gets a re-review in this slice, a patch or a new mechanism")이 repo 에 남아 있으면, 이제 세션을 시작할 때마다 scaffold-refresh-nudge 훅이 그 파일과 문장을 알려 줍니다 (ywr-harness ADR 0207). 클라우드 세션에서는 버전 안내가 나오지 않아서(ywr-harness ADR 0247) 클라우드에서만 작업하는 멤버는 v0.89.15 의 수동 수정 안내를 볼 수 없었습니다. 이 훅은 클라우드 세션에서도 돌아가므로 Claude 는 그곳에서도 이 알림을 받습니다. 클라우드 세션 화면(웹·앱)에 훅의 안내 줄이 직접 보이는지는 아직 확인하지 않았습니다. 규칙은 그대로이고, 문장을 고치면 알림이 멈춥니다.
+
 ## v0.89.15 — 2026-11-30
 
 - `harness-init` 이 설치하는 리뷰 단계 프롬프트(`docs/prompts/review-start.md`)의 문장 하나를 고쳤습니다. "No fix gets a re-review in this slice, a patch or a new mechanism" 은 "fix 에 patch 도 붙이지 않는다" 로 잘못 읽힐 수 있었습니다. 이제 "whether the fix is a patch or a new mechanism" 으로 적어, "patch 든 새 mechanism 이든 fix 는 다시 리뷰하지 않는다" 로만 읽힙니다 (ywr-harness ADR 0200). 규칙 자체는 바뀌지 않았습니다. 새로 설치하는 repo 에만 자동으로 들어갑니다. 이 파일은 repo 가 직접 고쳐 쓰는 seed 라서 harness-init 을 다시 실행해도 덮어쓰지 않습니다. 이미 설치된 repo 는 자기 `docs/prompts/review-start.md` 의 같은 문장을 직접 고치세요.

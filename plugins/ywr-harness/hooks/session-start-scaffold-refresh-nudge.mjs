@@ -85,10 +85,11 @@
 //
 // Retired seed text (ywr-harness ADR 0207, narrows ywr-harness ADR 0033 and ywr-harness ADR 0183): after the
 // scaffold gate, the hook reads CLAUDE.md, .claude/CLAUDE.md, REVIEW.md and the
-// docs/prompts/ready-report.md seed, and looks for the phrases of RETIRED_SEED. A hit gives a Korean
-// systemMessage that names each file and phrase, and an English part at the end of the rule text.
-// It rides every source and every branch that carries the rule text, a no-drift start included,
-// until a member edits the file. It costs up to three small file reads and no process.
+// docs/prompts/ready-report.md and docs/prompts/review-start.md seeds, and looks for the phrases of
+// RETIRED_SEED. A hit gives a Korean systemMessage that names each file and phrase, and an English
+// part at the end of the rule text. It rides every source and every branch that carries the rule
+// text, a no-drift start included, until a member edits the file. Beyond the CLAUDE.md pair it
+// costs up to three small file reads and no process.
 //
 // Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0217): where `.harness.json` is a file and the
 // review canon it names exists, the hook checks the canon. A canon in CLAUDE.md, .claude/CLAUDE.md
@@ -199,6 +200,7 @@ const RETIRED_SEED = [
   { phrase: 'one `class:` line per finding', files: ['REVIEW.md'], version: '0.82.0', adr: '0215' },
   { phrase: 'pwsh docs/build.ps1', files: CLAUDE_FILES, version: '0.84.0', adr: '0220' },
   { phrase: 'python scripts/harness/slice_note.py', files: [READY, 'docs/prompts/review-start.md'], version: '0.85.0', adr: '0223' },
+  { phrase: 'No fix gets a re-review in this slice, a patch or a new mechanism', files: ['docs/prompts/review-start.md'], version: '0.89.15', adr: '0200' },
 ]
 
 // Whitespace runs to one space: the form both a phrase and a file text are compared in.
@@ -220,7 +222,7 @@ function findRetired(texts) {
 // The two surfaces of a retired-text finding: a Korean line for the person, an English part for the model.
 function retiredText(hits, rootShow, templatesShow) {
   if (!hits.length) return { sys: '', ctx: '' }
-  // The list is whole: the table names four files, so no cap applies.
+  // The list is whole: the table names five files, so no cap applies.
   const list = hits.map(h => `${h.file} (${h.rows.map(r => `\`${r.phrase}\`: v${r.version}, ywr-harness ADR ${r.adr}`).join('; ')})`).join(', ')
   // The scaffold places no REVIEW.md, so its current text is in the CLAUDE.md seed (ywr-harness ADR 0217).
   const review = hits.some(h => h.file === 'REVIEW.md')
