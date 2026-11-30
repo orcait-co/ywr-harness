@@ -30,7 +30,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures, runNode } from '../lib/selftest-lib.mjs'
 import { git_result, git_run, which_on_path } from '../scripts/harness_git.mjs'
-import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
+import { RELAY_SESSION_START } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'session-start-slice-notes.mjs')
@@ -415,11 +415,11 @@ test('SN19 META', () => {
   assert.ok(!fails.some(f => /no mustNotMatch/i.test(f)), 'noNegative exemption rejected')
 })
 
-// 20-21. A cloud session repeats the systemMessage in additionalContext behind the instruction, and nothing else (ywr-harness ADR 0248).
+// 20-21. A cloud session repeats the systemMessage in additionalContext behind the SessionStart instruction, and nothing else (ywr-harness ADR 0248, ywr-harness ADR 0249).
 function assertCloudRelay(L, R) {
   const l = JSON.parse(L.out.trim())
   const r = JSON.parse(R.out.trim())
-  const want = { ...l, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: RELAY_NEXT_REPLY + '\n' + l.systemMessage } }
+  const want = { ...l, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: RELAY_SESSION_START + '\n' + l.systemMessage } }
   assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
   assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
   assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)

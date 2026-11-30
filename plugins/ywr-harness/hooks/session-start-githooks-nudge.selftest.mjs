@@ -27,7 +27,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures } from '../lib/selftest-lib.mjs'
 import { git_absent, git_result, git_run } from '../scripts/harness_git.mjs'
-import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
+import { RELAY_SESSION_START } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'session-start-githooks-nudge.mjs')
@@ -397,40 +397,38 @@ test('GN32 META exemption honored', () => {
   assert.deepEqual(f, [], '-NoNegative exemption rejected')
 })
 
-// GN33-GN36. A cloud session adds the notice to additionalContext after any hook context, behind the instruction, and nothing else (ywr-harness ADR 0248).
-// The three hooksPath-state outputs carry the commit-time instruction, written out here so a changed wording fails.
-const RELAY_AT_COMMIT = 'The person cannot see hook notices in a cloud session. This git hooks state recurs in every cloud session, so do not relay the notice below in your next reply. Relay it to the person verbatim before the first commit of this session, also when you make that commit yourself, together with the wiring command when the notice names one.'
-function assertCloudRelay(L, R, instr) {
+// GN33-GN36. A cloud session adds the notice to additionalContext after any hook context, behind the SessionStart instruction, and nothing else (ywr-harness ADR 0248, ywr-harness ADR 0249).
+function assertCloudRelay(L, R) {
   const l = JSON.parse(L.out.trim())
   const r = JSON.parse(R.out.trim())
   const prior = l.hookSpecificOutput?.additionalContext
   const want = { ...l, hookSpecificOutput: { ...l.hookSpecificOutput, hookEventName: 'SessionStart',
-    additionalContext: (prior ? prior + '\n\n' : '') + instr + '\n' + l.systemMessage } }
+    additionalContext: (prior ? prior + '\n\n' : '') + RELAY_SESSION_START + '\n' + l.systemMessage } }
   assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
   assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
   assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
 }
-test('GN33 cloud session: the SCHEMA DRIFT banner is relayed with the default instruction (GN23 fixture)', () => {
+test('GN33 cloud session: the SCHEMA DRIFT banner is relayed with the SessionStart instruction (GN23 fixture)', () => {
   const L = invokeHook(payload({}))
   assertNudge(L, ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['UNSET', String.raw`git config core\.hooksPath`])
-  assertCloudRelay(L, invokeHook(payload({}), { remote: 'true' }), RELAY_NEXT_REPLY)
+  assertCloudRelay(L, invokeHook(payload({}), { remote: 'true' }))
 })
-test('GN34 cloud session: the no-git UNKNOWN notice is relayed with the commit-time instruction (GN29 fixture)', () => {
+test('GN34 cloud session: the no-git UNKNOWN notice is relayed with the SessionStart instruction (GN29 fixture)', () => {
   const p = payload({ cwd: unknownDir })
   const L = invokeHook(p, { env: envWithoutPath() })
   assertNudge(L, ['git을 실행할 수 없어', 'UNKNOWN, 확인되지 않았습니다'], ['UNSET', 'SCHEMA DRIFT'])
-  assertCloudRelay(L, invokeHook(p, { env: envWithoutPath(), remote: 'true' }), RELAY_AT_COMMIT)
+  assertCloudRelay(L, invokeHook(p, { env: envWithoutPath(), remote: 'true' }))
 })
-gtest('GN35 cloud session: the unreadable-config UNKNOWN notice is relayed with the commit-time instruction (GN12 fixture)', () => {
+gtest('GN35 cloud session: the unreadable-config UNKNOWN notice is relayed with the SessionStart instruction (GN12 fixture)', () => {
   const p = payload({ cwd: unwired })
   const opts = { nodeArgs: ['-r', failConfigStub()] }
   const L = invokeHook(p, opts)
   assertNudge(L, ['repo-unwired', 'git config exit 3', 'UNKNOWN, 확인되지 않았습니다'], ['UNSET', 'SCHEMA DRIFT'])
-  assertCloudRelay(L, invokeHook(p, { ...opts, remote: 'true' }), RELAY_AT_COMMIT)
+  assertCloudRelay(L, invokeHook(p, { ...opts, remote: 'true' }))
 })
 gtest('GN36 cloud session: the unset-hooksPath nudge (systemMessage + additionalContext) is relayed after its context (GN1 fixture)', () => {
   const p = payload({ cwd: unwired })
   const L = invokeHook(p)
   assertNudge(L, ['repo-unwired', 'core\\.hooksPath가 UNSET', 'Do not run it unasked'], ['SCHEMA DRIFT', 'UNKNOWN'])
-  assertCloudRelay(L, invokeHook(p, { remote: 'true' }), RELAY_AT_COMMIT)
+  assertCloudRelay(L, invokeHook(p, { remote: 'true' }))
 })

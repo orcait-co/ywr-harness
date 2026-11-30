@@ -143,7 +143,7 @@ const PROBE = [
   'const ch = (...c) => String.fromCharCode(...c)',
   "if (mode === 'stdin') { const t = lib.readStdin(); process.stdout.write(JSON.stringify({ len: t.length, first: t.charCodeAt(0), text: t })) }",
   "if (mode === 'emit') lib.emit({ systemMessage: ch(0xd55c, 0xae00) + ' \"q\"', n: 1 })",
-  "if (mode === 'relay') { lib.readStdin(); const a = process.argv.slice(4); a.length > 1 ? lib.emit(JSON.parse(a[0]), a[1]) : lib.emit(JSON.parse(a[0])) }",
+  "if (mode === 'relay') { lib.readStdin(); lib.emit(JSON.parse(process.argv[4])) }",
   '',
 ].join('\n')
 const fx = fixtureRoot('hook-lib-selftest')
@@ -187,50 +187,53 @@ test('HL3 emit writes one compact UTF-8 JSON line, no BOM', () => {
   assert.deepEqual(fails, [], fails.join(' · '))
 })
 
-// The cloud relay (ADR 0248). The instruction is spelled out here, so a changed wording fails the suite.
+// The cloud relay (ADR 0248, ADR 0249). The instructions are spelled out here, so a changed wording fails the suite.
 const INSTR = 'The person cannot see hook notices in a cloud session. Relay the notice below to the person verbatim in your next reply.'
+const INSTR_SS = 'The person cannot see hook notices in a cloud session. This notice can recur in every cloud session, so do not relay the notice below unprompted. Relay it to the person verbatim before the next commit of this session, also when you make that commit yourself, even in your next reply. Relay it also when the person asks about the harness or the setup. When the notice names a command, relay that command with it.'
 const S = 'notice ' + String.fromCharCode(0xd55c)
 const relayCases = [
-  ['sys only on SessionStart', { systemMessage: S }, 'SessionStart', undefined,
-    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR + '\n' + S } }],
-  ['sys and ctx: the relay follows the context', { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C' } }, '', undefined,
-    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C\n\n' + INSTR + '\n' + S } }],
-  ['the payload event compares without case', { systemMessage: S }, 'pretooluse', undefined,
+  ['sys only on SessionStart takes the SessionStart instruction', { systemMessage: S }, 'SessionStart',
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR_SS + '\n' + S } }],
+  ['sys and ctx: the relay follows the context', { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C' } }, '',
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C\n\n' + INSTR_SS + '\n' + S } }],
+  ['the SessionStart payload event compares without case', { systemMessage: S }, 'sessionstart',
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR_SS + '\n' + S } }],
+  ['PreToolUse takes the next-reply instruction, without case', { systemMessage: S }, 'pretooluse',
     { systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: INSTR + '\n' + S } }],
-  ['an own relay text replaces the default', { systemMessage: S }, 'SessionStart', 'R',
-    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'R\n' + S } }],
-  ['other hookSpecificOutput keys stay', { systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }, '', undefined,
+  ['UserPromptSubmit takes the next-reply instruction', { systemMessage: S }, 'UserPromptSubmit',
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: INSTR + '\n' + S } }],
+  ['the hookEventName picks the instruction over the payload event', { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart' } }, 'PreToolUse',
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR_SS + '\n' + S } }],
+  ['other hookSpecificOutput keys stay', { systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }, '',
     { systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', additionalContext: INSTR + '\n' + S } }],
-  ['ConfigChange takes no additionalContext', { systemMessage: S }, 'ConfigChange', undefined, { systemMessage: S }],
-  ['DirectoryAdded takes no additionalContext', { systemMessage: S }, 'DirectoryAdded', undefined, { systemMessage: S }],
-  ['Stop is left out', { systemMessage: S }, 'Stop', undefined, { systemMessage: S }],
-  ['SubagentStart is left out', { systemMessage: S }, 'SubagentStart', undefined, { systemMessage: S }],
-  ['a non-string hookEventName becomes the payload event', { systemMessage: S, hookSpecificOutput: { hookEventName: 1 } }, 'SessionStart', undefined,
-    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR + '\n' + S } }],
-  ['no event is left out', { systemMessage: S }, '', undefined, { systemMessage: S }],
-  ['context only stays', { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C' } }, 'SessionStart', undefined,
+  ['ConfigChange takes no additionalContext', { systemMessage: S }, 'ConfigChange', { systemMessage: S }],
+  ['DirectoryAdded takes no additionalContext', { systemMessage: S }, 'DirectoryAdded', { systemMessage: S }],
+  ['Stop is left out', { systemMessage: S }, 'Stop', { systemMessage: S }],
+  ['SubagentStart is left out', { systemMessage: S }, 'SubagentStart', { systemMessage: S }],
+  ['a non-string hookEventName becomes the payload event', { systemMessage: S, hookSpecificOutput: { hookEventName: 1 } }, 'SessionStart',
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR_SS + '\n' + S } }],
+  ['no event is left out', { systemMessage: S }, '', { systemMessage: S }],
+  ['context only stays', { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C' } }, 'SessionStart',
     { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C' } }],
-  ['an empty systemMessage stays', { systemMessage: '' }, 'SessionStart', undefined, { systemMessage: '' }],
-  ['a non-string systemMessage stays', { systemMessage: 1 }, 'SessionStart', undefined, { systemMessage: 1 }],
+  ['an empty systemMessage stays', { systemMessage: '' }, 'SessionStart', { systemMessage: '' }],
+  ['a non-string systemMessage stays', { systemMessage: 1 }, 'SessionStart', { systemMessage: 1 }],
 ]
-for (const [name, obj, event, relay, want] of relayCases) {
-  test(`HL4 cloudRelay: ${name}`, () => {
-    const got = relay === undefined ? lib.cloudRelay(obj, event) : lib.cloudRelay(obj, event, relay)
-    assert.deepEqual(got, want)
-  })
+for (const [name, obj, event, want] of relayCases) {
+  test(`HL4 cloudRelay: ${name}`, () => { assert.deepEqual(lib.cloudRelay(obj, event), want) })
 }
-test('HL4 RELAY_NEXT_REPLY is the instruction text', () => { assert.equal(lib.RELAY_NEXT_REPLY, INSTR) })
+test('HL4 RELAY_NEXT_REPLY is the next-reply instruction text', () => { assert.equal(lib.RELAY_NEXT_REPLY, INSTR) })
+test('HL4 RELAY_SESSION_START is the SessionStart instruction text', () => { assert.equal(lib.RELAY_SESSION_START, INSTR_SS) })
 
 // emit() in a child: the env gate and the event that readStdin() saw.
 const ss = JSON.stringify({ hook_event_name: 'SessionStart', cwd: '.' })
 const sysOnly = JSON.stringify({ systemMessage: S })
-const relayed = JSON.stringify({ systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR + '\n' + S } }) + '\n'
-test('HL5 emit relays when CLAUDE_CODE_REMOTE is true, by the payload event', () => {
+const relayed = JSON.stringify({ systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR_SS + '\n' + S } }) + '\n'
+test('HL5 emit relays when CLAUDE_CODE_REMOTE is true, with the SessionStart instruction of the payload event', () => {
   assert.equal(runProbe('relay', ss, [sysOnly], 'true').bytes.toString('utf8'), relayed)
 })
-test('HL5 emit passes an own relay text', () => {
-  const want = JSON.stringify({ systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'R\n' + S } }) + '\n'
-  assert.equal(runProbe('relay', ss, [sysOnly, 'R'], 'true').bytes.toString('utf8'), want)
+test('HL5 emit relays a PreToolUse payload with the next-reply instruction', () => {
+  const want = JSON.stringify({ systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: INSTR + '\n' + S } }) + '\n'
+  assert.equal(runProbe('relay', JSON.stringify({ hook_event_name: 'PreToolUse' }), [sysOnly], 'true').bytes.toString('utf8'), want)
 })
 for (const remote of [undefined, 'false', 'TRUE', '1', ' true']) {
   test(`HL5 emit leaves the output unchanged when CLAUDE_CODE_REMOTE is ${remote === undefined ? 'unset' : JSON.stringify(remote)}`, () => {

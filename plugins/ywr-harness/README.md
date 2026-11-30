@@ -49,8 +49,10 @@ calls the scripts directly and never goes through the host's component registry.
 
 A cloud session (`CLAUDE_CODE_REMOTE=true`) shows no hook `systemMessage` line. There, every hook on a
 `SessionStart` or `PreToolUse` event also hands its notice to Claude through `additionalContext`, with an
-instruction to relay it verbatim in the next reply. The git-hooks nudge asks for it before the first commit
-instead. A terminal session's output is unchanged (ADR 0248).
+instruction to relay it verbatim (ADR 0248). A `SessionStart` notice can recur in every cloud session, so Claude
+relays it before the next commit of the session, or when the person asks about the harness or the setup. A
+command that the notice names goes with it. A `PreToolUse` notice goes in the next reply (ADR 0249). A
+terminal session's output is unchanged.
 
 ### Hooks modules (Claude Mods)
 

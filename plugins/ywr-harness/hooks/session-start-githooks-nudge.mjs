@@ -30,9 +30,6 @@ function isDir(p) {
 
 const git = gitRun
 
-// A cloud session starts every session in this state, so its relay waits for a commit (ywr-harness ADR 0248).
-const RELAY_AT_COMMIT = 'The person cannot see hook notices in a cloud session. This git hooks state recurs in every cloud session, so do not relay the notice below in your next reply. Relay it to the person verbatim before the first commit of this session, also when you make that commit yourself, together with the wiring command when the notice names one.'
-
 // The first output line, trimmed ('' when there is none).
 function firstLine(text) {
   const i = text.indexOf('\n')
@@ -60,7 +57,7 @@ async function main(payload) {
   const top = git(topArgs)
   if (top.absent) {
     if (isDir(path.join(cwd, '.githooks'))) {
-      emit({ systemMessage: '[hook:githooks-nudge] .githooks/ 는 있지만 이 환경에서 git을 실행할 수 없어, 이 클론에 core.hooksPath가 연결되어 있는지는 UNKNOWN, 확인되지 않았습니다.' }, RELAY_AT_COMMIT)
+      emit({ systemMessage: '[hook:githooks-nudge] .githooks/ 는 있지만 이 환경에서 git을 실행할 수 없어, 이 클론에 core.hooksPath가 연결되어 있는지는 UNKNOWN, 확인되지 않았습니다.' })
     }
     return
   }
@@ -79,14 +76,14 @@ async function main(payload) {
   const cfgExit = cfg.status === null ? -1 : cfg.status
   if (firstLine(cfg.text)) return
   if (cfgExit !== 1) {
-    emit({ systemMessage: `[hook:githooks-nudge] ${rootShow} 에는 .githooks/ 가 있지만 이 클론의 core.hooksPath를 정상적으로 읽을 수 없습니다 (git config exit ${cfgExit}, 값 없음) — 연결 여부 UNKNOWN, 확인되지 않았습니다.` }, RELAY_AT_COMMIT)
+    emit({ systemMessage: `[hook:githooks-nudge] ${rootShow} 에는 .githooks/ 가 있지만 이 클론의 core.hooksPath를 정상적으로 읽을 수 없습니다 (git config exit ${cfgExit}, 값 없음) — 연결 여부 UNKNOWN, 확인되지 않았습니다.` })
     return
   }
 
   const cmd = 'git config core.hooksPath .githooks'
   const sys = `[hook:githooks-nudge] ${rootShow} 에는 .githooks/ 가 있지만 이 클론의 core.hooksPath가 UNSET입니다 — 이 환경에서는 어떤 git 훅도 실행되지 않습니다 (pre-commit 게이트, pre-push secret scan). 연결하려면: ${cmd} — 또는 조건부로 연결하는 /ywr-harness:harness-init을 다시 실행하세요 (ywr-harness ADR 0015). 아무것도 변경되지 않았습니다; 이 훅은 제안만 합니다 (ywr-harness ADR 0029).`
   const ctx = `The repo at ${rootShow} ships .githooks/ (pre-commit gates, pre-push secret scan) but this clone's core.hooksPath is unset, so none of it runs locally; CI gates the content at its next run, and a push that skips CI only defers that run, so the cost is feedback latency (ywr-harness ADR 0015). When the work turns commit-shaped, offer the user the wiring one-liner: ${cmd}. Do not run it unasked — this surface is suggest-only (ywr-harness ADR 0029).`
-  emit({ systemMessage: sys, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } }, RELAY_AT_COMMIT)
+  emit({ systemMessage: sys, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } })
 }
 
 try {

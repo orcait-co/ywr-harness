@@ -36,7 +36,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures, runNode } from '../lib/selftest-lib.mjs'
-import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
+import { RELAY_SESSION_START } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hookSrc = path.join(here, 'session-start-version-announce.mjs')
@@ -623,14 +623,14 @@ vt('cloud session, no state: nothing seeded', () => { assert.ok(!cloudAbsent().s
 vt('cloud session: broken own manifest is still reported', () => {
   assertAnnounce(invokeHook(newPayload(), hookBroken, cloud('true')), ['버전으로 읽을 수 없습니다'], ['업데이트됨', '첫 버전 안내'])
 })
-// Only the manifest report speaks in a cloud session (ADR 0247), so it is the only output the relay reaches (ADR 0248).
+// Only the manifest report speaks in a cloud session (ADR 0247), so it is the only output the relay reaches (ADR 0248, ADR 0249).
 vt('cloud session: the broken-manifest report is relayed in additionalContext after the instruction', () => {
   const L = invokeHook(newPayload(), hookBroken)
   assertAnnounce(L, ['버전으로 읽을 수 없습니다', '버전 안내는 OFF'], ['업데이트됨', '주요 변경'])
   const R = invokeHook(newPayload(), hookBroken, cloud('true'))
   const l = JSON.parse(L.out.trim())
   const r = JSON.parse(R.out.trim())
-  const want = { ...l, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: RELAY_NEXT_REPLY + '\n' + l.systemMessage } }
+  const want = { ...l, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: RELAY_SESSION_START + '\n' + l.systemMessage } }
   assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
   assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
   assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)

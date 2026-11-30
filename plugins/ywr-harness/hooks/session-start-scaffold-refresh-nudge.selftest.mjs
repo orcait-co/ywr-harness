@@ -45,7 +45,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures, toRx, innerJobs, shortAlias } from '../lib/selftest-lib.mjs'
 import { git_absent, git_result, git_run, git_objects } from '../scripts/harness_git.mjs'
-import { RELAY_NEXT_REPLY } from './hook-lib.mjs'
+import { RELAY_SESSION_START } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'session-start-scaffold-refresh-nudge.mjs')
@@ -191,14 +191,14 @@ function assertRuleTail({ out }) {
 }
 // The banner and the context of a run that must be a nudge with a context half.
 const halves = (out) => { const j = jsonOf(out); return { j, sys: String(j?.systemMessage ?? ''), ctx: String(j?.hookSpecificOutput?.additionalContext ?? '') } }
-// A cloud session adds the notice to additionalContext after any hook context, behind the instruction, and nothing else (ywr-harness ADR 0248).
+// A cloud session adds the notice to additionalContext after any hook context, behind the SessionStart instruction, and nothing else (ywr-harness ADR 0248, ywr-harness ADR 0249).
 function assertCloudRelay(L, R) {
   const l = jsonOf(L.out)
   const r = jsonOf(R.out)
   assert.ok(l !== null && r !== null, `stdout is not valid JSON\n--- local ---\n${L.out}\n--- cloud ---\n${R.out}`)
   const prior = l.hookSpecificOutput?.additionalContext
   const want = { ...l, hookSpecificOutput: { ...l.hookSpecificOutput, hookEventName: 'SessionStart',
-    additionalContext: (prior ? prior + '\n\n' : '') + RELAY_NEXT_REPLY + '\n' + l.systemMessage } }
+    additionalContext: (prior ? prior + '\n\n' : '') + RELAY_SESSION_START + '\n' + l.systemMessage } }
   assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
   assert.equal(r.systemMessage, l.systemMessage, 'the systemMessage changed in a cloud session')
   assert.deepEqual(r, want, `cloud output is not the local output plus the relay\n--- cloud ---\n${R.out}\n--- local ---\n${L.out}`)
