@@ -23,8 +23,9 @@ for its task notification before you edit anything. Then dispose of its findings
 - A fix closes on re-run gates over the fix's own files. Every fixed finding except a `nit` also gets a fix check on
   `ywr-harness:worker`. A leg takes at most four findings. A fix on a critical surface gets its own leg. A fixed `nit`
   gets no leg.
-- No fix gets a re-review in this slice, a patch or a new mechanism (ywr-harness ADR 0200). A rebase re-arm over the
-  overlap is no fix re-review. When you judge that a fix needs more review, record this note on one line:
+- No fix gets a re-review in this slice, whether the fix is a patch or a new mechanism (ywr-harness ADR 0200).
+  A rebase re-arm over the overlap is no fix re-review. When you judge that a fix needs more review, record this
+  note on one line:
   `node scripts/harness/slice_note.mjs add risk "open item: review <files and lines> of the <file:line> fix; <why>"`.
   The close puts it in the handoff. This is your decision, not an owner question.
 - Record each disposition with `node scripts/harness/slice_note.mjs add decision "<file:line> fixed: <how>"`, or with

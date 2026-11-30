@@ -12,6 +12,10 @@
 > 일치할 것, 위 링크가 안내 훅이 인쇄하는 링크와 일치할 것. 정렬·날짜·불릿 형식은 검사되지
 > 않는 컨벤션이며, 깨지면 세션 시작 안내가 불릿 없는 형태로 조용히 저하됩니다.
 
+## v0.89.15 — 2026-11-30
+
+- `harness-init` 이 설치하는 리뷰 단계 프롬프트(`docs/prompts/review-start.md`)의 문장 하나를 고쳤습니다. "No fix gets a re-review in this slice, a patch or a new mechanism" 은 "fix 에 patch 도 붙이지 않는다" 로 잘못 읽힐 수 있었습니다. 이제 "whether the fix is a patch or a new mechanism" 으로 적어, "patch 든 새 mechanism 이든 fix 는 다시 리뷰하지 않는다" 로만 읽힙니다 (ywr-harness ADR 0200). 규칙 자체는 바뀌지 않았습니다. 새로 설치하는 repo 에만 자동으로 들어갑니다. 이 파일은 repo 가 직접 고쳐 쓰는 seed 라서 harness-init 을 다시 실행해도 덮어쓰지 않습니다. 이미 설치된 repo 는 자기 `docs/prompts/review-start.md` 의 같은 문장을 직접 고치세요.
+
 ## v0.89.14 — 2026-11-30
 
 - 클라우드 세션에서는 버전 안내가 나오지 않습니다. 클라우드 세션은 매번 새 VM 에서 시작해서 "이미 안내한 버전" 기록이 다음 세션까지 남지 않습니다. 그래서 세션마다 첫 실행 환영 안내가 반복되고, 버전이 바뀔 때의 변경 요약은 한 번도 보이지 않았습니다. 이제 `CLAUDE_CODE_REMOTE=true` 인 클라우드 세션에서는 이 훅이 아무것도 출력하지 않고 기록 파일도 쓰지 않습니다 (ywr-harness ADR 0247). 변경 이력은 로컬 PC 세션의 안내나 플러그인의 CHANGELOG.md 에서 보세요.
