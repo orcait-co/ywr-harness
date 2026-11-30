@@ -35,10 +35,13 @@ const gitR = (cwd, args) => {
 
 // --- discovery (spec 0008 §3.1) -------------------------------------------------------------------------
 // A file under templates/ is scaffold payload: counted, never run (spec 0008 §3.1).
+// Claude Code writes these root entries into an installed plugin's cache folder; the plugin ships none (spec 0008 §4).
+const CACHE_ENTRIES = new Set(['.in_use', '.links_materialized', '.orphaned_at'])
 function walk(dir, out, base = '') {
   let ents
   try { ents = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
   for (const e of ents) {
+    if (!base && CACHE_ENTRIES.has(e.name)) continue
     const rel = base ? `${base}/${e.name}` : e.name
     if (e.isDirectory()) walk(path.join(dir, e.name), out, rel)
     else if (e.isFile()) out.push(rel)
@@ -119,8 +122,12 @@ async function main() {
 
   // --- read-set map (spec 0008 §3.4) --------------------------------------------------------------------
   let inGit = false
-  const gitTop = findGitTop()
-  const gitPrefix = gitTop && pluginDir.length > gitTop.length ? `${path.relative(gitTop, pluginDir).split(path.sep).join('/')}/` : ''
+  const foundTop = findGitTop()
+  const foundPrefix = foundTop && pluginDir.length > foundTop.length ? `${path.relative(foundTop, pluginDir).split(path.sep).join('/')}/` : ''
+  // A work tree that does not track the map is not the plugin's repo, such as a config dir kept in git (spec 0008 §4).
+  const ownTree = foundTop && gitR(foundTop, ['ls-files', '-z', '--cached', '--', `:(literal)${foundPrefix}selftest-reads.json`]).stdout !== ''
+  const gitTop = ownTree ? foundTop : null
+  const gitPrefix = ownTree ? foundPrefix : ''
   let pluginFiles = []
   let rootFiles = []
   if (gitTop) {
@@ -130,9 +137,12 @@ async function main() {
       for (const p of nulList(ls.stdout)) {
         // A deleted file stays in the index until it is staged, and no suite reads it (spec 0008 §3.4).
         try { if (!fs.statSync(path.join(gitTop, p)).isFile()) continue } catch { continue }
-        if (gitPrefix && p.startsWith(gitPrefix)) pluginFiles.push(p.slice(gitPrefix.length))
+        if (gitPrefix && p.startsWith(gitPrefix)) {
+          const rel = p.slice(gitPrefix.length)
+          if (!CACHE_ENTRIES.has(rel.split('/')[0])) pluginFiles.push(rel)
+        }
         else if (gitPrefix) rootFiles.push(`/${p}`)
-        else pluginFiles.push(p)
+        else if (!CACHE_ENTRIES.has(p.split('/')[0])) pluginFiles.push(p)
       }
     }
   }

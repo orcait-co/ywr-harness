@@ -5,7 +5,8 @@
 // the node binary named `gh` (`gh.exe` on Windows) in a fixture directory. That directory comes first on
 // a PATH that holds only it, git's and node's. Node runs the refresh-nudge hook that report-issue.mjs
 // quotes (ywr-harness ADR 0116). The real gh, python and claude are unreachable for the child, so the
-// "claude: not on PATH" line is deterministic unless node's directory also holds claude.
+// "claude: not on PATH" line is deterministic. Where node's or git's directory also holds claude, a private
+// directory takes its place on the PATH (see soloDir).
 // report-issue.mjs starts gh by absolute path without a shell, so the fake must be a real executable. A
 // `.ps1` or `.cmd` fake cannot start that way. The copy runs the preload `fake-gh.cjs` through
 // NODE_OPTIONS, set by invokeFeedback. The preload answers as gh when the running binary is the copy
@@ -125,8 +126,13 @@ after(() => removeFixtureRoot(fx))
 // fact 131). `file` refuses ssh and https before any transport starts, and init.mjs still runs its own
 // fetch code and prints the same FETCH FAILED line. N1 proves the refusal holds. Without it the suite
 // stays green and goes back to the network.
+// The fixture git reads no inherited config: an inherited `url.<base>.insteadOf`, from the environment or
+// a global or system file, rewrites N1's ssh URL to https (spec 0013 §5).
+const emptyGitConfig = path.join(fx, 'empty.gitconfig')
+fs.writeFileSync(emptyGitConfig, '')
 const gitEnv = {
   GIT_ALLOW_PROTOCOL: 'file',
+  GIT_CONFIG_COUNT: '0', GIT_CONFIG_PARAMETERS: '', GIT_CONFIG_GLOBAL: emptyGitConfig, GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 'selftest', GIT_COMMITTER_NAME: 'selftest',
   GIT_AUTHOR_EMAIL: 'selftest@example.invalid', GIT_COMMITTER_EMAIL: 'selftest@example.invalid',
 }
@@ -136,9 +142,33 @@ const plain = path.join(fx, 'plain')                 // a repo with no scaffold
 const scaff = path.join(fx, 'scaff')
 // The preload every child node of a case gets. A case that adds its own preload appends to it (B1d, B1e).
 const fakeGhOption = `--require "${fakeGhJs.replaceAll('\\', '/')}"`
-const pathWithGh = `${fakeDir}${sep}${gitDir}${sep}${nodeDir}`
-let pathNoGh = `${gitDir}${sep}${nodeDir}`
-const pathNoNode = `${fakeDir}${sep}${gitDir}`      // B1c: node genuinely absent (checked there)
+// A1 needs claude off every narrowed PATH, so a tool directory that holds claude gives way to a private one (spec 0013 §5).
+function soloDir(name, tool, copyOk) {
+  const dir = path.join(fx, name)
+  fs.mkdirSync(dir, { recursive: true })
+  const p = path.join(dir, path.basename(tool))
+  for (const make of [fs.symlinkSync, fs.linkSync, ...(copyOk ? [fs.copyFileSync] : [])]) {
+    try { make(tool, p); return dir } catch { /* the next way */ }
+  }
+  return ''
+}
+const pathNotes = []
+let nodePathDir = nodeDir
+if (gitOk && resolveUnder(nodeDir, 'claude')) {
+  nodePathDir = soloDir('bin-node', nodeExe, true)
+  pathNotes.push(`note: claude shares node's directory (${nodeDir}); the narrowed PATHs use ${nodePathDir}`)
+}
+let gitPathDir = gitDir
+// A lone git.exe cannot run without the DLLs of its Windows folder.
+if (gitOk && !WIN && resolveUnder(gitDir, 'claude')) {
+  gitPathDir = soloDir('bin-git', gitSrc, false) || gitDir
+  if (gitPathDir !== gitDir) pathNotes.push(`note: claude shares git's directory (${gitDir}); the narrowed PATHs use ${gitPathDir}`)
+}
+const claudeLeak = gitOk ? resolveUnder(`${gitPathDir}${sep}${nodePathDir}`, 'claude') : ''
+const claudeSkip = `claude still resolves on the narrowed PATH (${claudeLeak}) — A1 and A1c are NOT run (reported, not silent)`
+const pathWithGh = `${fakeDir}${sep}${gitPathDir}${sep}${nodePathDir}`
+let pathNoGh = `${gitPathDir}${sep}${nodePathDir}`
+const pathNoNode = `${fakeDir}${sep}${gitPathDir}`      // B1c: node genuinely absent (checked there)
 let noGhOk = true
 let noGhNote = ''
 let noGhSkip = ''
@@ -450,6 +480,7 @@ for (const [proto, url] of [['ssh', 'git@github.com:acme/scaffolded.git'], ['htt
 // --- P1: the gh-absent premise --------------------------------------------------------------------
 tc('P1 gh-absent premise', (t) => {
   if (noGhNote) console.log(noGhNote)
+  for (const n of pathNotes) console.log(n)
   if (!noGhOk) { t.skip(noGhSkip); return }
   assertTrue(!resolveUnder(pathNoGh, 'gh'), `gh resolves on the gh-absent PATH: ${resolveUnder(pathNoGh, 'gh')}`)
 })
@@ -492,7 +523,8 @@ tc('L2 the worker-dir guard sees a shadowing gh/claude/python/python3/py/node in
 // =================================================================================================
 // A. DRAFT mode — plain repo
 // =================================================================================================
-tc('A1 draft on a plain repo: exit 0, body written, sections present, no scaffold readers run', async () => {
+tc('A1 draft on a plain repo: exit 0, body written, sections present, no scaffold readers run', async (t) => {
+  if (claudeLeak) { t.skip(claudeSkip); return }
   // A1 is the CANARY: the first child run; A1c repeats it and must agree.
   const { a } = await got(R.a1)
   assertText(`${a.out}\n=====\n${a.textA}`, a1Must, a1Not, [exitIs(a, 0), !a.bodyA ? 'no body: line' : ''])
@@ -506,7 +538,8 @@ tc('A1b draft file is <OutDir>/ywr-harness-report-issue-<yyyyMMdd-HHmmss>.md', a
 })
 // A1c: the same case run again must agree with A1 on the exit code, on every A1 assertion, and on the
 // output and body text once the per-run body file name is masked. A run-to-run divergence goes red here.
-tc('A1c the canary case run again matches the first child run: same exit code, same A1 assertions, same output and body', async () => {
+tc('A1c the canary case run again matches the first child run: same exit code, same A1 assertions, same output and body', async (t) => {
+  if (claudeLeak) { t.skip(claudeSkip); return }
   const { a, rs } = await got(R.a1)
   const { r, bodyRs, textRs } = rs
   const maskOut = getMasked(a.out, a.bodyA); const maskOutRs = getMasked(r.out, bodyRs)

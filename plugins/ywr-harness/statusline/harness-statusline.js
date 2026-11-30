@@ -191,12 +191,15 @@ if (require.main === module) {
     try {
       process.title = title; // Windows: SetConsoleTitle
     } catch {}
-    try {
-      const out = fs.openSync("\\\\.\\CONOUT$", "w"); // WT/conhost VT: OSC 0 sets window/tab title
-      fs.writeSync(out, `\x1b]0;${title}\x07`);
-      fs.closeSync(out);
-    } catch {
-      // CONOUT$ is absent on non-Windows and on redirected consoles. The title is best effort.
+    // Off Windows the device name is an ordinary file name, and "w" would create it in the cwd (ywr-harness spec 0010 §3.1).
+    if (process.platform === "win32") {
+      try {
+        const out = fs.openSync("\\\\.\\CONOUT$", "w"); // WT/conhost VT: OSC 0 sets window/tab title
+        fs.writeSync(out, `\x1b]0;${title}\x07`);
+        fs.closeSync(out);
+      } catch {
+        // A redirected console has no CONOUT$. The title is best effort.
+      }
     }
   process.stdout.write(r.line);
   });

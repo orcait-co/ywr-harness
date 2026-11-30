@@ -182,6 +182,16 @@ st('G empty stdin does not crash', () => {
   assert.equal(r.status, 0, `exit ${r.status}: ${combined(r)}`)
 })
 
+// The title write must never create a file. Off Windows, `\\.\CONOUT$` is an ordinary file name, and
+// Claude Code may start the renderer in the project folder (spec 0010 §3.1).
+st('G a render leaves its working folder empty (no CONOUT$ file off Windows)', () => {
+  const cwd = path.join(fxBase, 'empty-cwd')
+  fs.mkdirSync(cwd, { recursive: true })
+  const r = runNode([mod], { cwd, env: hermeticEnv(), input: FULL })
+  assert.equal(r.status, 0, `exit ${r.status}: ${combined(r)}`)
+  assert.deepEqual(fs.readdirSync(cwd), [], 'the render created a file in its working folder')
+})
+
 // --- H: the installed-plugin-version segment ------------------------------------------------------
 // Read from Claude Code's install registry — the ON-DISK value. With marketplace auto-update on,
 // disk moves ahead of a live session; that mismatch is the "restart to apply" signal, so the

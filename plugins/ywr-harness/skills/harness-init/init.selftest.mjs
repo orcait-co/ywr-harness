@@ -1186,10 +1186,10 @@ T('T5 unparseable seed: probe skip is reported, run exits 0', () => ok(secT5().r
 
 // T6: an UNREADABLE line-based seed must not abort the run: an uncaught throw from the probe's read
 // of a locked seed would turn a successful placement into a non-zero exit. Windows-gated: the
-// exclusive-share lock that forces the read failure is mandatory there and advisory on POSIX (CI's
-// windows-latest runs it). Node cannot open a file with no sharing, so a Windows PowerShell child holds the lock
+// exclusive-share lock that forces the read failure is mandatory there and advisory on POSIX (the
+// local Windows runner and a dispatched windows-latest run cover it, ywr-harness ADR 0245). Node cannot open a file with no sharing, so a Windows PowerShell child holds the lock
 // (FileShare.None) while init runs.
-const T6SKIP = WIN ? NO_WINPS : 'POSIX — FileShare.None is advisory there; windows-latest CI runs this case'
+const T6SKIP = WIN ? NO_WINPS : 'POSIX — FileShare.None is advisory there; a Windows run covers this case'
 function withExclusiveLock(file, fn) {
   const script = `$f = [IO.File]::Open(${psq(file)}, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None); [Console]::Out.WriteLine('locked'); [Console]::Out.Flush(); [void][Console]::In.ReadLine(); $f.Dispose()`
   const child = spawn(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })

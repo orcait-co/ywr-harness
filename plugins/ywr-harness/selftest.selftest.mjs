@@ -716,6 +716,8 @@ test('H20g a tree outside git starts in discovery order and says no times are ke
 test('H21 a failed run reaches the times write; a write that fails prints exactly one WARN line and the run goes on to its summary', () => {
   const dir = tree({ name: 'times-blocked', suites: { 'k-fail.selftest.mjs': "console.log('FAIL [k-fail] on purpose')\nprocess.exit(1)\n" } })
   assert.equal(git_result(dir, ['init', '-q', '--template=']).status, 0, 'times-blocked fixture: git init failed')
+  // A work tree is the plugin's repo only when it tracks the map (spec 0008 §4).
+  assert.equal(git_result(dir, ['add', '-A']).status, 0, 'times-blocked fixture: git add failed')
   writeFileSync(path.join(dir, '.git', 'ywr-harness'), 'a file where the state dir goes')
   const r = run(dir, '--jobs=2')
   const warns = [...r.out.matchAll(/^WARN \[runner\] the suite times were not written \(/gmu)].length
@@ -763,6 +765,43 @@ test('M1 an empty glob list claims no file: an unclaimed plugin file still fails
   check(r, 1, { mustMatch: [/FAIL — read-set map: 'stray\.txt' is claimed by no suite, no full glob and no none glob/u], mustNotMatch: [/is not a list of non-empty strings/u, /all gates green/u],
     preFail: claims.length === 1 ? [] : [`${claims.length} unclaimed file(s) reported (${claims.join(', ')}), expected only stray.txt`] })
 })
+// M1b: an installed plugin's cache folder holds root entries of Claude Code that no map claims (spec 0008 §4).
+// The same names below the root stay plugin files. The git variant is the plugin's own repo with the entries untracked.
+const CACHE_FILES = { '.in_use/183': '', '.links_materialized': '', '.orphaned_at': '1764460800000' }
+const gitOk = (dir, args) => assert.equal(git_result(dir, args).status, 0, `fixture git ${args.join(' ')} failed in ${dir}`)
+const gitCommitAll = (dir) => {
+  gitOk(dir, ['-c', 'init.defaultBranch=main', 'init', '-q'])
+  gitOk(dir, ['add', '-A'])
+  gitOk(dir, ['-c', 'user.name=selftest', '-c', 'user.email=selftest@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'fixture'])
+}
+for (const inGit of [false, true]) {
+  test(`M1b ${inGit ? 'in git' : 'outside git'}, the cache entries .in_use/, .links_materialized and .orphaned_at at the root are no plugin files`, () => {
+    const dir = tree({ suites: { 'a.selftest.mjs': passing('A') }, files: { 'sub/.links_materialized': 'below the root' },
+      map: JSON.stringify({ full: ['selftest.mjs', 'selftest-reads.json', 'manifest-gate.mjs', 'lib/**', 'scripts/**'], none: [], suites: { 'a.selftest.mjs': [] } }) })
+    if (inGit) gitCommitAll(dir)
+    for (const [rel, text] of Object.entries(CACHE_FILES)) write(dir, rel, text)
+    const r = run(dir, '--list')
+    const claims = [...r.out.matchAll(/^FAIL — read-set map: '([^']+)' is claimed by no suite/gmu)].map((m) => m[1])
+    check(r, 1, { mustMatch: [/FAIL — read-set map: 'sub\/\.links_materialized' is claimed by no suite/u], mustNotMatch: [/'\.in_use\//u, /'\.links_materialized'/u, /'\.orphaned_at'/u, /all gates green/u],
+      preFail: claims.length === 1 ? [] : [`${claims.length} unclaimed file(s) reported (${claims.join(', ')}), expected only sub/.links_materialized`] })
+  })
+}
+// M1c: an installed copy inside a work tree that does not track it, such as a config dir kept in git, lists like a
+// tree outside git: no repo-root glob is checked there (spec 0008 §4). The control commits the copy, so the
+// enclosing tree becomes its repo and the root glob fails.
+for (const tracked of [false, true]) {
+  test(`M1c a copy in a git tree that ${tracked ? 'tracks it checks' : 'does not track it skips'} the repo-root globs`, () => {
+    const home = path.join(root, `m1c-home-${tracked ? 'tracked' : 'untracked'}`)
+    const dir = tree({ name: `${path.basename(home)}/plugins/cache/x/p`, suites: { 'a.selftest.mjs': passing('A') }, files: CACHE_FILES,
+      map: JSON.stringify({ full: ['selftest.mjs', 'selftest-reads.json', 'manifest-gate.mjs', 'lib/**', 'scripts/**'], none: ['/.harness.json'], suites: { 'a.selftest.mjs': [] } }) })
+    if (tracked) gitCommitAll(home)
+    else gitOk(home, ['-c', 'init.defaultBranch=main', 'init', '-q'])
+    const r = run(dir, '--list')
+    const rootFail = /FAIL — read-set map: none glob '\/\.harness\.json' matches no file/u
+    if (tracked) check(r, 1, { mustMatch: [rootFail], mustNotMatch: [/is claimed by no suite/u] })
+    else check(r, 0, { mustMatch: [/LIST ONLY/u], mustNotMatch: [rootFail, /^FAIL/mu] })
+  })
+}
 
 // --- G6: refusals before anything is listed or run ---------------------------------------------------------------
 for (const bad of ['0', '-3']) {

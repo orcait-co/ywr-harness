@@ -447,14 +447,15 @@ writes into the host repository, and it runs unchanged against a read-only mount
 discovery set exits 1, and a skipped gate is reported as skipped rather than folded into the
 pass count: both would otherwise be a gate judged from the wrong observable.
 
-CI runs the same entry point on both OSes (ADR 0071), on different triggers since ADR 0080. The
-Linux run is the script gate `harness-gates.yml` executes on `ubuntu-latest` on every push to
-main and every pull request (the gate of record, ADR 0024). `.github/workflows/plugin.yml` runs
-it on `windows-latest` as a 4-shard matrix (`node selftest.mjs --shard=i/N` — the runner deals the
-discovered suites round-robin, so the shards partition the set by construction and no suite
-list lives in the yaml) on the release tag (`ywr-harness--v*`), on a change to its own yaml and on dispatch — never
-on a pull request and not on a plain `plugins/**` push to main, where the Windows evidence is the owner's local run of the same entry
-point before the slice closes. Both OSes matter: hooks run on member machines (Windows) while a
+CI runs the same entry point on both OSes (ADR 0071), on different triggers. The Linux run is the
+script gate `harness-gates.yml` executes on `ubuntu-latest` on every push to main and every pull
+request (the gate of record, ADR 0024). `.github/workflows/plugin-windows.yml` runs it on
+`windows-latest` as a 4-shard matrix (`node selftest.mjs --shard=i/N` — the runner deals the
+discovered suites round-robin, so the shards partition the set by construction and no suite list
+lives in the yaml) on dispatch only (ADR 0245). Between dispatches the Windows evidence is the
+owner's local run of the same entry point before each slice closes. `.github/workflows/plugin.yml`
+runs `manifest-gate.mjs` on one ubuntu job for the release tag (`ywr-harness--v*`) and for a change
+to its own yaml; the release waits for that run. Both OSes matter: hooks run on member machines (Windows) while a
 consuming repo's gates run on Linux, and the same runner serves both.
 
 A consuming repo's CI cannot reach these scripts through the plugin — `${CLAUDE_PLUGIN_ROOT}`
