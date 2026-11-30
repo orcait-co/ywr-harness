@@ -165,6 +165,13 @@ const SLICE_RULES = [
   },
 ]
 
+// The push and question rule of a cloud session (ywr-harness ADR 0254, ywr-harness ADR 0262). ASCII only. A cloud
+// session starts with a fresh config dir, so no memory file carries it, and no ADR loads by itself.
+// The record step names the vendored script only where it is a file, as the slice-note rule does.
+const cloudRule = sliceNote => 'Cloud session (ywr-harness ADR 0254, ywr-harness ADR 0262): the person follows this session through mobile pushes, not the screen. When the ready report of a slice is done, send one PushNotification that names the slice and its state. Send no PushNotification while an AskUserQuestion waits: the host already pushes a waiting question to the phone. An unattended loop in auto mode asks no question: it takes the recommended option and records it ' +
+  (sliceNote ? 'with `node scripts/harness/slice_note.mjs add decision "<what and why>"`.' : 'in its close record.') +
+  ' The close carries those choices into one handoff open item that lists the deferred owner reviews.'
+
 // The slice-note rule's copy marker: the kinds list of the old CLAUDE.md seed bullet.
 const SLICE_NOTE_COPY = ['decision|rejected|owner|fact|risk']
 const COPY_NOTE = 'This repo\'s CLAUDE.md or .claude/CLAUDE.md holds its own copy of part of the ywr-harness slice rules, so the plugin does not repeat that part here. After that copy is deleted, the plugin states the current rules at each session start (ywr-harness ADR 0183).'
@@ -363,7 +370,8 @@ function canonText(canon, rootShow) {
 
 // The rule text from four facts about the repo. `restate` holds the ids of the slice rules whose CLAUDE.md copy
 // holds retired text: such a copy does not count as a copy.
-function ruleText({ harnessJson, sliceNote, claudeMd, restate = new Set(), retiredCtx = '' }) {
+// `cloud` adds the cloud rule last, behind `.harness.json` like the slice rules, so a local session keeps its bytes.
+function ruleText({ harnessJson, sliceNote, claudeMd, restate = new Set(), retiredCtx = '', cloud = false }) {
   const has = markers => markers.some(m => claudeMd.includes(m))
   const parts = []
   let copied = false
@@ -378,6 +386,7 @@ function ruleText({ harnessJson, sliceNote, claudeMd, restate = new Set(), retir
   }
   if (copied) parts.push(COPY_NOTE)
   if (retiredCtx) parts.push(retiredCtx)
+  if (harnessJson && cloud) parts.push(cloudRule(sliceNote))
   return parts.join('\n\n')
 }
 
@@ -589,6 +598,7 @@ async function main(payload) {
     claudeMd: CLAUDE_FILES.map(rel => raw.get(rel)).join('\n'),
     restate,
     retiredCtx: notes.ctx,
+    cloud: process.env.CLAUDE_CODE_REMOTE === 'true',
   })
   // ctx plus the rule text, a blank line between; ctx alone when the rule text is empty.
   const withRule = ctx => (rule ? ctx + '\n\n' + rule : ctx)

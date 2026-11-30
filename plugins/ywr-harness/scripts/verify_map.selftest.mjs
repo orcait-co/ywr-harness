@@ -128,6 +128,18 @@ t('VM2 B the injected string never reaches a run: command', () => {
   ok(lines.length > 0 && !lines.some((l) => has(l, 'curl')), `run lines: ${lines.join(' | ')}`)
 })
 t('VM2 B falls back to the default runner', () => { ok(has(B().lines.join('\n'), '&& python scripts/'), `run lines: ${B().lines.join(' | ')}`) })
+// The retired pwsh runner takes the same fallback (ADR 0263).
+const B2 = lazy(() => {
+  const b = newRepo('pwsh-runner', GOOD_CFG.replace('"runner": "python-uv"', '"runner": "pwsh"'), GOOD_INDEX)
+  changed(b, 'apps/api/app/pipeline.py')
+  const r = invokeMap(b)
+  return { r, lines: runLines(r.out) }
+})
+t('VM2 B2 a pwsh runner warns, names the closed set and falls back to the default runner', () => {
+  const { r, lines } = B2()
+  ok(has(r.out, String.raw`verify\.runner 'pwsh' is not in the closed set \(node, poetry, python, python-uv\)`) &&
+    lines.length > 0 && !lines.some((l) => has(l, 'pwsh')) && has(lines.join('\n'), '&& python scripts/'), r.out)
+})
 
 // --- C: a path value with shell metacharacters is rejected -------------------------------------
 const C = lazy(() => {

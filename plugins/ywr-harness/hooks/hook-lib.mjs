@@ -336,7 +336,7 @@ export function psJoin(parent, child) {
 const CONTEXT_EVENTS = ['SessionStart', 'PostModelSwitch', 'UserPromptSubmit',
   'UserPromptExpansion', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure']
 
-/** The relay instruction of an event other than SessionStart in a cloud session: record only (ywr-harness ADR 0255 decision 4). */
+/** The record-only relay instruction of a cloud session: an event other than SessionStart, or a SessionStart notice with `recordOnly` (ywr-harness ADR 0255 decision 4, ywr-harness ADR 0262). */
 export const RELAY_RECORD_ONLY = 'The person cannot see hook notices in a cloud session. The notice below is for your context only. Do not relay it in chat, and send no push for it.'
 
 /** The relay instruction of SessionStart in a cloud session: one push before the next commit (ywr-harness ADR 0249, ywr-harness ADR 0255). The 200-character cap is the PushNotification limit. */
@@ -346,26 +346,27 @@ export const RELAY_SESSION_START = 'The person cannot see hook notices in a clou
  * The output that a cloud session gets (ywr-harness ADR 0248, ywr-harness ADR 0255): a non-empty string
  * systemMessage also goes into additionalContext, after any existing value, preceded by the relay
  * instruction of its event. The event is hookSpecificOutput.hookEventName, else `event`. An event
- * outside CONTEXT_EVENTS keeps `obj`.
+ * outside CONTEXT_EVENTS keeps `obj`. `recordOnly` gives a SessionStart notice the record-only
+ * instruction, for a notice that needs no person (ywr-harness ADR 0262).
  */
-export function cloudRelay(obj, event) {
+export function cloudRelay(obj, event, { recordOnly = false } = {}) {
   const sys = isObject(obj) ? obj.systemMessage : undefined
   if (typeof sys !== 'string' || !sys) return obj
   const hso = isObject(obj.hookSpecificOutput) ? obj.hookSpecificOutput : {}
   const named = typeof hso.hookEventName === 'string' ? hso.hookEventName : String(event ?? '')
   const name = CONTEXT_EVENTS.find(e => ieq(e, named))
   if (!name) return obj
-  const relay = name === 'SessionStart' ? RELAY_SESSION_START : RELAY_RECORD_ONLY
+  const relay = name === 'SessionStart' && !recordOnly ? RELAY_SESSION_START : RELAY_RECORD_ONLY
   const prior = typeof hso.additionalContext === 'string' && hso.additionalContext ? hso.additionalContext + '\n\n' : ''
   return { ...obj, hookSpecificOutput: { ...hso, hookEventName: typeof hso.hookEventName === 'string' ? hso.hookEventName : name, additionalContext: `${prior}${relay}\n${sys}` } }
 }
 
 /**
  * One compact JSON line on stdout (UTF-8). When `CLAUDE_CODE_REMOTE` is exactly `true`, the line
- * is cloudRelay() of `obj` for the payload's event.
+ * is cloudRelay() of `obj` for the payload's event, with `opts` passed through.
  */
-export function emit(obj) {
-  const out = process.env.CLAUDE_CODE_REMOTE === 'true' ? cloudRelay(obj, payloadEvent) : obj
+export function emit(obj, opts) {
+  const out = process.env.CLAUDE_CODE_REMOTE === 'true' ? cloudRelay(obj, payloadEvent, opts) : obj
   process.stdout.on('error', () => { })
   process.stdout.write(JSON.stringify(out) + '\n')
 }

@@ -144,6 +144,7 @@ const PROBE = [
   "if (mode === 'stdin') { const t = lib.readStdin(); process.stdout.write(JSON.stringify({ len: t.length, first: t.charCodeAt(0), text: t })) }",
   "if (mode === 'emit') lib.emit({ systemMessage: ch(0xd55c, 0xae00) + ' \"q\"', n: 1 })",
   "if (mode === 'relay') { lib.readStdin(); lib.emit(JSON.parse(process.argv[4])) }",
+  "if (mode === 'relay-opts') { lib.readStdin(); lib.emit(JSON.parse(process.argv[4]), JSON.parse(process.argv[5])) }",
   '',
 ].join('\n')
 const fx = fixtureRoot('hook-lib-selftest')
@@ -221,6 +222,21 @@ const relayCases = [
 for (const [name, obj, event, want] of relayCases) {
   test(`HL4 cloudRelay: ${name}`, () => { assert.deepEqual(lib.cloudRelay(obj, event), want) })
 }
+// recordOnly gives a SessionStart notice the record-only instruction (ADR 0262).
+const recordOnlyCases = [
+  ['recordOnly on SessionStart takes the record-only instruction', { systemMessage: S }, 'SessionStart', { recordOnly: true },
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR + '\n' + S } }],
+  ['recordOnly keeps a prior context before the relay', { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C' } }, '', { recordOnly: true },
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'C\n\n' + INSTR + '\n' + S } }],
+  ['recordOnly false keeps the SessionStart instruction', { systemMessage: S }, 'SessionStart', { recordOnly: false },
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR_SS + '\n' + S } }],
+  ['recordOnly on PreToolUse keeps the record-only instruction', { systemMessage: S }, 'PreToolUse', { recordOnly: true },
+    { systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: INSTR + '\n' + S } }],
+  ['recordOnly on ConfigChange still takes no additionalContext', { systemMessage: S }, 'ConfigChange', { recordOnly: true }, { systemMessage: S }],
+]
+for (const [name, obj, event, opts, want] of recordOnlyCases) {
+  test(`HL4 cloudRelay: ${name}`, () => { assert.deepEqual(lib.cloudRelay(obj, event, opts), want) })
+}
 test('HL4 RELAY_RECORD_ONLY is the record-only instruction text', () => { assert.equal(lib.RELAY_RECORD_ONLY, INSTR) })
 test('HL4 the old export RELAY_NEXT_REPLY is gone', () => { assert.equal(lib.RELAY_NEXT_REPLY, undefined) })
 test('HL4 the SessionStart instruction asks for PushNotification and names no verbatim next-reply relay', () => {
@@ -243,6 +259,13 @@ test('HL5 emit relays when CLAUDE_CODE_REMOTE is true, with the SessionStart ins
 test('HL5 emit relays a PreToolUse payload with the record-only instruction', () => {
   const want = JSON.stringify({ systemMessage: S, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: INSTR + '\n' + S } }) + '\n'
   assert.equal(runProbe('relay', JSON.stringify({ hook_event_name: 'PreToolUse' }), [sysOnly], 'true').bytes.toString('utf8'), want)
+})
+test('HL5 emit passes recordOnly through: a SessionStart payload takes the record-only instruction', () => {
+  const want = JSON.stringify({ systemMessage: S, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: INSTR + '\n' + S } }) + '\n'
+  assert.equal(runProbe('relay-opts', ss, [sysOnly, '{"recordOnly":true}'], 'true').bytes.toString('utf8'), want)
+})
+test('HL5 emit with recordOnly leaves the output unchanged outside a cloud session', () => {
+  assert.equal(runProbe('relay-opts', ss, [sysOnly, '{"recordOnly":true}'], undefined).bytes.toString('utf8'), sysOnly + '\n')
 })
 for (const remote of [undefined, 'false', 'TRUE', '1', ' true']) {
   test(`HL5 emit leaves the output unchanged when CLAUDE_CODE_REMOTE is ${remote === undefined ? 'unset' : JSON.stringify(remote)}`, () => {

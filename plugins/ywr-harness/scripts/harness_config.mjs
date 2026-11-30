@@ -262,13 +262,13 @@ function _warns_arg(x) {
 /** Callers still invoke the encoding pin. Node writes UTF-8 to a pipe and a console alike, so it pins nothing. */
 export function pin_utf8() {}
 
-// Closed set: how a verify script is executed.
+// Closed set: how a verify script, a script gate or an artifact check is executed. No entry starts
+// PowerShell (ywr-harness ADR 0263).
 export const RUNNERS = {
   'python-uv': ['uv', 'run', 'python'],
   'python': ['python'],
   'poetry': ['poetry', 'run', 'python'],
   'node': ['node'],
-  'pwsh': ['pwsh', '-NoProfile', '-File'],
 }
 
 // Closed set: deterministic gates that run before any LLM review.

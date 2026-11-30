@@ -165,7 +165,8 @@ async function main(payload) {
         const enKept = execKept.length ? ` Already executable: ${execKept.join(', ')}.` : ''
         const enFail = execFail.length ? ` The executable bit failed on ${execFail.join(', ')}, so git does not run them.` : ''
         const wctx = `The repo at ${rootShow} ships .githooks/ (pre-commit gates, pre-push secret scan). This cloud clone's core.hooksPath was set in no scope, so the hook set, all with --local: core.fileMode=false (a mode change stays out of git status and out of any commit in this clone), ${enExec}, and core.hooksPath=.githooks.${enKept}${enFail} Reason: a cloud clone is new in each session and holds no value to overwrite in any scope (ywr-harness ADR 0250). A push to a branch other than main or master runs no CI until a pull request opens, so a secret in that push reaches the remote unscanned unless the pre-push hook runs.`
-        emit({ systemMessage: wsys, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: wctx } })
+        // A completed wiring needs no person, so a cloud session records it. A failed chmod keeps the push (ywr-harness ADR 0262).
+        emit({ systemMessage: wsys, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: wctx } }, { recordOnly: execFail.length === 0 })
         return
       }
     }

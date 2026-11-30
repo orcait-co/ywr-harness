@@ -16,6 +16,12 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.93.0 — 2026-12-01
+
+- `.harness.json` 에서 고를 수 있는 runner 목록에서 `pwsh` 를 뺐습니다. 이제 목록은 `python-uv`, `python`, `poetry`, `node` 넷입니다. 플러그인은 더 이상 PowerShell 7 을 띄우지 않습니다. `pwsh` 를 선언한 script gate 는 경고와 함께 빠지고, artifact check 는 `artifact: VIOLATION` 으로 보고되며 실행되지 않고, `verify.runner` 가 `pwsh` 이면 경고와 함께 `python` 으로 바뀝니다. `.ps1` gate 나 verify 스크립트를 쓰는 저장소는 그 스크립트를 목록에 있는 runner(보통 `node` 의 `.mjs`)로 옮기고 `.harness.json` 의 `runner` 를 바꾸세요. 두 조직에서 `pwsh` 를 선언한 저장소는 `orcait-co/oexp` 하나였습니다 (ywr-harness ADR 0263).
+- 클라우드 세션(`CLAUDE_CODE_REMOTE=true`)에서 githooks 연결을 끝까지 마쳤다는 안내는 더 이상 휴대폰 푸시로 오지 않고, Claude 의 컨텍스트에만 남습니다. 클라우드 클론은 세션마다 새로 만들어져서, 이 안내가 거의 모든 클라우드 세션에서 할 일 없는 푸시를 보냈습니다. 단계 실패, 실행 권한(chmod) 실패, UNKNOWN, 다른 범위의 `core.hooksPath` 값 안내는 지금처럼 푸시로 옵니다. 로컬 터미널 세션의 출력은 그대로입니다 (ywr-harness ADR 0262).
+- 하네스가 설치된 저장소(`.harness.json` 과 `scripts/harness/` 가 있는 저장소)의 클라우드 세션은 시작할 때 푸시 규칙을 함께 받습니다. 세션 시작 훅이 drift 배너로 끝나면 이 규칙은 오지 않습니다. 슬라이스의 ready report 를 마치면 휴대폰 푸시를 한 번 보내고, 질문(`AskUserQuestion`)이 기다리는 동안에는 Claude 가 푸시를 따로 보내지 않습니다. 질문은 Claude Code 자체 푸시가 이미 휴대폰으로 알려서, 둘 다 보내면 한 질문에 휴대폰이 두 번 울렸습니다. auto 모드의 무인 loop 는 질문하지 않고 추천안을 고른 뒤 슬라이스 노트(없으면 close 기록)에 남기고, close 때 그 선택들을 handoff 의 open item 하나로 모읍니다. 클라우드 세션은 매번 새 설정 디렉터리로 시작해 개인 메모리를 읽지 못하므로, 이 규칙을 플러그인이 전달합니다 (ywr-harness ADR 0262).
+
 ## v0.92.0 — 2026-11-30
 
 - Windows 의 질문 토스트(`question-notify` 훅)를 없앴습니다. 이제 기다리는 질문의 신호는 Claude Code 자체의 모바일 푸시 하나입니다. 조직 관리 설정이 `CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK` 를 `1` 로 두어, 터미널에 포커스가 있거나 키보드 입력이 있어도 푸시가 휴대폰으로 갑니다. 그래서 자리에 있을 때도 질문마다 휴대폰이 울립니다. 단, 입력한 직후 바로 나온 질문은 서버가 푸시를 보내지 않을 수 있습니다. 권한 확인 창이 뜰 때도 울립니다. auto 모드에서는 ask 규칙에 걸린 명령, 연속 차단 뒤의 확인 같은 일부 경우에만 확인 창이 뜨고, manual 모드에서는 확인 창마다 울립니다. Claude 가 스스로 판단해 보내는 푸시도 자리에서 받습니다. 개인 설정으로는 끌 수 없고, 휴대폰이나 앱의 알림 설정에서만 끌 수 있습니다. 클라우드 세션은 달라지지 않습니다 (ywr-harness ADR 0261, ywr-harness ADR 0257).

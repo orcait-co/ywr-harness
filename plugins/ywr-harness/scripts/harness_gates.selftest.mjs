@@ -865,15 +865,15 @@ async function body() {
   const CFG_SCRIPT = P`{
   "review": { "canon": "REVIEW.md", "docs_only": [], "harness_layer": [], "critical": [] },
   "groups": [
-    { "name": "ps", "match": "^tools/.*\\.ps1$", "cwd": "", "strip_prefix": "",
-      "gates": [ { "runner": "pwsh", "script": "tools/selftest.ps1", "files": false } ] },
+    { "name": "js", "match": "^tools/.*\\.mjs$", "cwd": "", "strip_prefix": "",
+      "gates": [ { "runner": "node", "script": "tools/selftest.mjs", "files": false } ] },
     { "name": "py", "match": "^pysrc/.*\\.py$", "cwd": "pysrc", "strip_prefix": "pysrc/",
       "gates": [ { "runner": "python", "script": "pysrc/gate.py", "files": true } ] }
   ]
 }`
-  const repoL = newRepo('script-gate', CFG_SCRIPT, ['tools/selftest.ps1', 'pysrc/gate.py', 'pysrc/app.py'])
+  const repoL = newRepo('script-gate', CFG_SCRIPT, ['tools/selftest.mjs', 'pysrc/gate.py', 'pysrc/app.py'])
   const rL = await gates(repoL)
-  g('L whole-program script gate composes runner template + path', m(rL.Out, P`pwsh -NoProfile -File tools/selftest\.ps1\s+# whole-program`), rL.Out)
+  g('L whole-program script gate composes runner template + path', m(rL.Out, P`node tools/selftest\.mjs\s+# whole-program`), rL.Out)
   g('L file-scoped script gate appends files, strip_prefix on script AND files', m(rL.Out, P`cd pysrc && python gate\.py app\.py gate\.py`), rL.Out)
   g('L an existing script draws no missing-path warning', nm(rL.Out, 'does not exist'), rL.Out)
   })
@@ -883,30 +883,32 @@ async function body() {
   "review": { "canon": "REVIEW.md", "docs_only": [], "harness_layer": [], "critical": [] },
   "groups": [
     { "name": "ps", "match": "^tools/", "cwd": "", "strip_prefix": "", "gates": [
-      { "runner": "bash", "script": "tools/ok.ps1" },
-      { "runner": "pwsh", "script": "tools/x.ps1; rm -rf /" },
-      { "runner": "pwsh", "script": "/etc/evil.ps1" },
-      { "runner": "pwsh", "script": "../outside.ps1" },
-      { "runner": "pwsh", "script": "-oops.ps1" },
-      { "runner": "pwsh", "script": "tools/*.ps1" },
-      { "runner": "pwsh", "script": "tools/none.ps1" },
-      { "runner": "pwsh", "script": "tools/ok.ps1" }
+      { "runner": "bash", "script": "tools/ok.mjs" },
+      { "runner": "pwsh", "script": "tools/legacy.ps1" },
+      { "runner": "node", "script": "tools/x.mjs; rm -rf /" },
+      { "runner": "node", "script": "/etc/evil.mjs" },
+      { "runner": "node", "script": "../outside.mjs" },
+      { "runner": "node", "script": "-oops.mjs" },
+      { "runner": "node", "script": "tools/*.mjs" },
+      { "runner": "node", "script": "tools/none.mjs" },
+      { "runner": "node", "script": "tools/ok.mjs" }
     ] }
   ]
 }`
-  const repoM = newRepo('script-gate-bad', CFG_BAD_SCRIPT, ['tools/ok.ps1'])
+  const repoM = newRepo('script-gate-bad', CFG_BAD_SCRIPT, ['tools/ok.mjs', 'tools/legacy.ps1'])
   const rM = await gates(repoM)
   // Emitted commands only — the warnings legitimately echo every refused value (same split as case B).
   const mRun = cmdLines(rM.Out)
   g('M runner outside the closed set is dropped and the set named', m(rM.Out, "script-gate runner 'bash' is not in the closed set") && m(rM.Out, 'python-uv'), rM.Out)
+  g('M the retired pwsh runner is dropped like any runner outside the set (ADR 0263)', m(rM.Out, "script-gate runner 'pwsh' is not in the closed set \\(node, poetry, python, python-uv\\)") && !anyLine(mRun, P`pwsh|legacy\.ps1`), rM.Out)
   g('M a metacharacter path is refused and echoed in the warning', m(rM.Out, 'rm -rf'), rM.Out)
   g('M no refused value reaches an emitted command', !anyLine(mRun, P`rm -rf|/etc/evil|\.\./outside|bash`), `lines: ${mRun.join(' | ')}`)
-  g('M an absolute path is refused', m(rM.Out, P`'/etc/evil\.ps1' refused`), rM.Out)
-  g("M a '..' path is refused", m(rM.Out, P`'\.\./outside\.ps1' refused`), rM.Out)
-  g('M a leading-dash path is refused (a value in command position parsed as an option — case I2 class)', m(rM.Out, P`'-oops\.ps1' refused`), rM.Out)
-  g('M a glob path is refused (CI runs sh -c without set -f)', m(rM.Out, P`'tools/\*\.ps1' refused`), rM.Out)
-  g('M a missing script warns but the command still emits (typo must not read as coverage)', m(rM.Out, P`'tools/none\.ps1' does not exist`) && m(rM.Out, P`pwsh -NoProfile -File tools/none\.ps1`), rM.Out)
-  g('M the valid script gate still emits', anyLine(mRun, P`pwsh -NoProfile -File tools/ok\.ps1`), `lines: ${mRun.join(' | ')}`)
+  g('M an absolute path is refused', m(rM.Out, P`'/etc/evil\.mjs' refused`), rM.Out)
+  g("M a '..' path is refused", m(rM.Out, P`'\.\./outside\.mjs' refused`), rM.Out)
+  g('M a leading-dash path is refused (a value in command position parsed as an option — case I2 class)', m(rM.Out, P`'-oops\.mjs' refused`), rM.Out)
+  g('M a glob path is refused (CI runs sh -c without set -f)', m(rM.Out, P`'tools/\*\.mjs' refused`), rM.Out)
+  g('M a missing script warns but the command still emits (typo must not read as coverage)', m(rM.Out, P`'tools/none\.mjs' does not exist`) && m(rM.Out, P`node tools/none\.mjs`), rM.Out)
+  g('M the valid script gate still emits', anyLine(mRun, P`node tools/ok\.mjs`), `lines: ${mRun.join(' | ')}`)
   })
   section('N', [], async () => {
   // --- N: an identical composed command emits once, deduplicated visibly --------------------------
@@ -915,14 +917,14 @@ async function body() {
   "review": { "canon": "REVIEW.md", "docs_only": [], "harness_layer": [], "critical": [] },
   "groups": [
     { "name": "a", "match": "^a/", "cwd": "", "strip_prefix": "",
-      "gates": [ { "runner": "pwsh", "script": "tools/all.ps1", "files": false } ] },
+      "gates": [ { "runner": "node", "script": "tools/all.mjs", "files": false } ] },
     { "name": "b", "match": "^b/", "cwd": "", "strip_prefix": "",
-      "gates": [ { "runner": "pwsh", "script": "tools/all.ps1", "files": false } ] }
+      "gates": [ { "runner": "node", "script": "tools/all.mjs", "files": false } ] }
   ]
 }`
-  const repoN = newRepo('script-gate-dup', CFG_DUP, ['a/x.txt', 'b/y.txt', 'tools/all.ps1'])
+  const repoN = newRepo('script-gate-dup', CFG_DUP, ['a/x.txt', 'b/y.txt', 'tools/all.mjs'])
   const rN = await gates(repoN)
-  const nEmit = cmdLines(rN.Out, false).filter((l) => m(l, P`tools/all\.ps1`))
+  const nEmit = cmdLines(rN.Out, false).filter((l) => m(l, P`tools/all\.mjs`))
   g('N the duplicate command emits exactly once', nEmit.length === 1, `emitted ${nEmit.length}x: ${nEmit.join(' | ')}`)
   g('N the dedupe is visible, not silent', m(rN.Out, P`already emitted above — deduplicated`), rN.Out)
   g('N the dedupe note is parenthesized so both output parsers skip it', m(rN.Out, P`\n    \(already emitted above`), rN.Out)
@@ -1528,16 +1530,16 @@ else console.log(captured.includes('review tier: full — critical surface touch
   "review": { "canon": "REVIEW.md", "docs_only": [], "harness_layer": [], "critical": [] },
   "groups": [
     { "name": "t", "match": "^t/", "cwd": "", "strip_prefix": "",
-      "gates": [ { "runner": "pwsh", "script": "tools/ok.ps1", "files": "false", "args": "--fast", "//why": "comment keys stay silent" } ] }
+      "gates": [ { "runner": "node", "script": "tools/ok.mjs", "files": "false", "args": "--fast", "//why": "comment keys stay silent" } ] }
   ]
 }`
-  const repoU = newRepo('script-gate-keys', CFG_KEYS, ['t/x.py', 'tools/ok.ps1'])
+  const repoU = newRepo('script-gate-keys', CFG_KEYS, ['t/x.py', 'tools/ok.mjs'])
   const rU = await gates(repoU)
   const uRun = cmdLines(rU.Out)
   g('U an unknown script-gate key warns, naming the known set', m(rU.Out, P`unknown script-gate key 'args' ignored \(known: runner, script, files\)`), rU.Out)
   g('U a //-prefixed key is a comment, not a warning', nm(rU.Out, "unknown script-gate key '//why'"), rU.Out)
   g('U a string "files" warns and names the treatment', m(rU.Out, P`'files' must be a JSON boolean \(true/false\), got 'false' — treated as false \(whole-program\)`), rU.Out)
-  g('U the string "false" is NOT truthy-coerced — no file list is appended', anyLine(uRun, P`pwsh -NoProfile -File tools/ok\.ps1\s+#`) && !anyLine(uRun, P`x\.py`), `lines: ${uRun.join(' | ')}`)
+  g('U the string "false" is NOT truthy-coerced — no file list is appended', anyLine(uRun, P`node tools/ok\.mjs\s+#`) && !anyLine(uRun, P`x\.py`), `lines: ${uRun.join(' | ')}`)
   g('U the gate itself is kept (a key defect degrades the key, never the gate)', m(rU.Out, 'whole-program: gate on slice files'), rU.Out)
   })
   section('V', [], async () => {

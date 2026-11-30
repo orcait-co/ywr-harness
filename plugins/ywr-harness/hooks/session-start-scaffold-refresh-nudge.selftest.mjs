@@ -125,6 +125,12 @@ const sliceRules = [sliceHead, ...sliceRuleLines].join('\n')
 const copyNote = "This repo's CLAUDE.md or .claude/CLAUDE.md holds its own copy of part of the ywr-harness slice rules, so the plugin does not repeat that part here. After that copy is deleted, the plugin states the current rules at each session start (ywr-harness ADR 0183)."
 // A fresh scaffold holds `.harness.json`, `slice_note.mjs` and a seed CLAUDE.md with no copy: both parts, a blank line between.
 const ruleText = sliceRules + '\n\n' + noteRule
+// The cloud rule (ADR 0254, ADR 0262), copied VERBATIM as a pin. Only a cloud session with `.harness.json` gets it, last.
+const cloudHead = 'Cloud session (ywr-harness ADR 0254, ywr-harness ADR 0262): the person follows this session through mobile pushes, not the screen. When the ready report of a slice is done, send one PushNotification that names the slice and its state. Send no PushNotification while an AskUserQuestion waits: the host already pushes a waiting question to the phone. An unattended loop in auto mode asks no question: it takes the recommended option and records it '
+const cloudTail = ' The close carries those choices into one handoff open item that lists the deferred owner reviews.'
+const cloudRule = cloudHead + 'with `node scripts/harness/slice_note.mjs add decision "<what and why>"`.' + cloudTail
+// Without the vendored slice_note.mjs, the record step names no script.
+const cloudRuleNoNote = cloudHead + 'in its close record.' + cloudTail
 
 // Envelope adapter (file-specific): the nudge speaks through systemMessage and an optional additionalContext, so
 // the matched text joins both. A pattern that lives only in the context half (the direction-blindness
@@ -192,11 +198,13 @@ function assertRuleTail({ out }) {
 // The banner and the context of a run that must be a nudge with a context half.
 const halves = (out) => { const j = jsonOf(out); return { j, sys: String(j?.systemMessage ?? ''), ctx: String(j?.hookSpecificOutput?.additionalContext ?? '') } }
 // A cloud session adds the notice to additionalContext after any hook context, behind the SessionStart instruction, and nothing else (ywr-harness ADR 0248, ywr-harness ADR 0249).
-function assertCloudRelay(L, R) {
+// A path that states the rule text in a repo with `.harness.json` also ends it with the cloud rule (ADR 0262). A drift
+// banner that ends the run before the rule text passes withRule = false.
+function assertCloudRelay(L, R, withRule = true) {
   const l = jsonOf(L.out)
   const r = jsonOf(R.out)
   assert.ok(l !== null && r !== null, `stdout is not valid JSON\n--- local ---\n${L.out}\n--- cloud ---\n${R.out}`)
-  const prior = l.hookSpecificOutput?.additionalContext
+  const prior = [l.hookSpecificOutput?.additionalContext, withRule ? cloudRule : ''].filter(Boolean).join('\n\n')
   const want = { ...l, hookSpecificOutput: { ...l.hookSpecificOutput, hookEventName: 'SessionStart',
     additionalContext: (prior ? prior + '\n\n' : '') + RELAY_SESSION_START + '\n' + l.systemMessage } }
   assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
@@ -521,6 +529,9 @@ test('SR23 3a the retired close copy: exactly the head and the close rule, the c
   const { ctx } = halves(run3a.out)
   assert.ok(ctx.startsWith([sliceHead, sliceRuleLines[2]].join('\n') + '\n\n' + copyNote + '\n\nRetired seed text (ywr-harness ADR 0207): '),
     `additionalContext: [${ctx}]`)
+})
+test('SR23b cloud session: the cloud rule follows the copy note and the retired part, last (SR22 fixture)', async () => {
+  assertCloudRelay(run3a, await run(cp, { remote: 'true' }))
 })
 
 // 3b. Retired seed text (ADR 0207), driven by the hook's own table: every phrase goes into every file its row names,
@@ -1117,7 +1128,7 @@ test('SR78b cloud session: the EXTRACTION DRIFT banner is relayed in additionalC
   const hookPath = await fakeBrokenHook()
   const L = await run(stale, { hookPath })
   assertNudge(L, ['EXTRACTION DRIFT', '배치 맵'], ['템플릿과 다릅니다', 'SCHEMA DRIFT', ruleMark])
-  assertCloudRelay(L, await run(stale, { hookPath, remote: 'true' }))
+  assertCloudRelay(L, await run(stale, { hookPath, remote: 'true' }), false)
 })
 
 // 12b. a partial entry, a pair whose destination is not a string, must fail extraction whole and never
@@ -1389,7 +1400,7 @@ test('SR104 schema drift is reported, not swallowed', async () => {
 test('SR104b cloud session: the SCHEMA DRIFT banner is relayed in additionalContext (SR104 fixture)', async () => {
   const L = await invokeHook(payload({}))
   assertNudge(L, ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['템플릿과 다릅니다', 'EXTRACTION DRIFT', ruleMark])
-  assertCloudRelay(L, await invokeHook(payload({}), { remote: 'true' }))
+  assertCloudRelay(L, await invokeHook(payload({}), { remote: 'true' }), false)
 })
 
 // 17b. the received-key list sorts case-insensitively, and a null or blank cwd is drift too
@@ -1468,6 +1479,31 @@ test('R1 hooks.json registers this script once: SessionStart, no matcher, exec-f
   } catch (e) { fails.push(`hooks.json unreadable: ${e.message}`) }
   assert.deepEqual(fails, [], fails.join(' · '))
 })
+
+// The cloud rule rides the rule text of a cloud session with `.harness.json` (ADR 0262). SR15 pins the local bytes.
+test('SR115 cloud session: a fresh scaffold ends the rule text with the cloud rule (SR15 fixture)', async () => {
+  assertRuleOnly(await run(fresh, { remote: 'true' }), ruleText + '\n\n' + cloudRule)
+})
+test('SR116 cloud session: no .harness.json, no cloud rule', async () => {
+  const d = J(fx, 'repo-cloud-no-hj')
+  await copy(fresh, d)
+  rm(J(d, '.harness.json'))
+  assertRuleOnly(await run(d, { remote: 'true' }), noteRule)
+})
+test('SR118 cloud session: .harness.json without slice_note.mjs gets the cloud rule that names no script', async () => {
+  const d = J(fx, 'repo-cloud-no-note')
+  await copy(fresh, d)
+  rm(J(d, 'scripts/harness/slice_note.mjs'))
+  // The missing placement is also a drift, so the rule text follows a drift banner and the relay follows the rule text.
+  const { ctx } = halves((await run(d, { remote: 'true' })).out)
+  assert.ok(ctx.includes('\n\n' + cloudRuleNoNote + '\n\n' + RELAY_SESSION_START + '\n'), `additionalContext: [${ctx}]`)
+  assert.ok(!ctx.includes(cloudRule) && !ctx.includes(noteRule), `a rule names the missing script: [${ctx}]`)
+})
+for (const v of ['TRUE', '1', 'false', '']) {
+  test(`SR117 CLAUDE_CODE_REMOTE=${JSON.stringify(v)} adds no cloud rule (SR15 fixture)`, async () => {
+    assertRuleOnly(await run(fresh, { remote: v }))
+  })
+}
 
 // META: proves this file's wiring to the shared empty-mustNotMatch guard. A wrapper that
 // dropped the mustNotMatch passthrough would leave the core intact and every case above unguarded.

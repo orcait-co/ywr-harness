@@ -27,7 +27,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures } from '../lib/selftest-lib.mjs'
 import { git_absent, git_result, git_run } from '../scripts/harness_git.mjs'
-import { RELAY_SESSION_START } from './hook-lib.mjs'
+import { RELAY_SESSION_START, RELAY_RECORD_ONLY } from './hook-lib.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hook = path.join(here, 'session-start-githooks-nudge.mjs')
@@ -579,14 +579,16 @@ const globalWith = (name, value) => {
   return p
 }
 // The cloud output is the hook output plus the relay behind its own context (ywr-harness ADR 0248, ywr-harness ADR 0249).
-function assertCloudRelayed(R) {
+// A completed wiring takes the record-only instruction, every other notice the push instruction (ywr-harness ADR 0262).
+function assertCloudRelayed(R, relay = RELAY_SESSION_START) {
   const r = JSON.parse(R.out.trim())
   const ctx = String(r.hookSpecificOutput?.additionalContext ?? '')
   assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
   assert.equal(r.hookSpecificOutput?.hookEventName, 'SessionStart')
-  assert.ok(ctx.endsWith(RELAY_SESSION_START + '\n' + r.systemMessage), `the context does not end with the relay and the systemMessage\n${R.out}`)
-  assert.ok(ctx.length > (RELAY_SESSION_START + '\n' + r.systemMessage).length, 'the hook context before the relay is missing')
+  assert.ok(ctx.endsWith(relay + '\n' + r.systemMessage), `the context does not end with the relay and the systemMessage\n${R.out}`)
+  assert.ok(ctx.length > (relay + '\n' + r.systemMessage).length, 'the hook context before the relay is missing')
 }
+const assertCloudRecorded = (R) => assertCloudRelayed(R, RELAY_RECORD_ONLY)
 
 // Each case below queues its hook child. flushJobs starts them all before the first case of this part runs.
 const s36 = go('repo-cloud-wire', {}, { remote: 'true' })
@@ -612,14 +614,14 @@ const s51 = go('repo-cloud-scope-unknown', {}, { remote: 'true', nodeArgs: ['-r'
 
 flushJobs()
 
-gtest('GN36 cloud session: a clean unset clone gets fileMode false and hooksPath .githooks, and the notice is relayed', async () => {
+gtest('GN36 cloud session: a clean unset clone gets fileMode false and hooksPath .githooks, and the notice is recorded only', async () => {
   const { repo } = s36
   const R = await s36.result
   assertNudge(R, ['repo-cloud-wire', '직접 설정했습니다', String.raw`core\.fileMode=false`, String.raw`core\.hooksPath=\.githooks`, 'ADR 0250',
     String.raw`core\.fileMode=false \(a mode change stays out of git status`, 'A push to a branch other than main or master runs no CI until a pull request opens',
     win ? 'Windows 라 실행 권한 설정은 필요 없음' : String.raw`pre-commit, pre-push, post-commit 에 실행 권한\(\+x\)`],
     ['SCHEMA DRIFT', 'UNKNOWN', 'feedback latency', '제안만 합니다', '단계에서 실패했습니다', 'Do not run it unasked', '건너뜁니다', 'git skips', '실행되지 않습니다:', 'mode unchanged after chmod'])
-  assertCloudRelayed(R)
+  assertCloudRecorded(R)
   assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
   assert.deepEqual(configLines(repo, 'core.fileMode'), ['false'])
 })
@@ -688,18 +690,21 @@ gtest('GN44 cloud session: a failed hooksPath write after fileMode and chmod rep
   assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
   assert.deepEqual(configLines(repo, 'core.fileMode'), ['false'])
 })
-ptest('GN45 cloud session: a failed chmod is reported with the hook name and the error code, and the other steps still run', async () => {
+ptest('GN45 cloud session: a failed chmod is reported with the hook name and the error code, the other steps still run, and the notice keeps the push', async () => {
   const { repo } = s45
   const R = await s45.result
   assertNudge(R, ['repo-cloud-fail-chmod', String.raw`실행 권한을 주지 못한 훅은 실행되지 않습니다: .*pre-push \(EPERM\)`, String.raw`The executable bit failed on .*pre-push \(EPERM\).*so git does not run them`, String.raw`core\.hooksPath=\.githooks`],
     ['단계에서 실패했습니다', '제안만 합니다'])
+  assertCloudRelayed(R)
   assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
   assert.deepEqual(configLines(repo, 'core.fileMode'), ['false'])
   assert.ok(!hasExecBit(repo, 'pre-push'), 'the failed chmod left an executable bit on pre-push')
 })
-gtest('GN46 cloud session: a clone with no scaffold hook file is still wired and says no file needed a bit', async () => {
+gtest('GN46 cloud session: a clone with no scaffold hook file is still wired, says no file needed a bit, and is recorded only', async () => {
   const { repo } = s46
-  assertNudge(await s46.result, ['repo-cloud-nohookfiles', win ? 'Windows 라 실행 권한 설정은 필요 없음' : 'no hook file needed a new executable bit'], ['단계에서 실패했습니다', '실행되지 않습니다:'])
+  const R = await s46.result
+  assertNudge(R, ['repo-cloud-nohookfiles', win ? 'Windows 라 실행 권한 설정은 필요 없음' : 'no hook file needed a new executable bit'], ['단계에서 실패했습니다', '실행되지 않습니다:'])
+  assertCloudRecorded(R)
   assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
 })
 // This case starts from files at mode 644, which a copy of the template keeps. It needs POSIX bits, so it runs inline.

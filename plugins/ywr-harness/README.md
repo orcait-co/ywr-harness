@@ -386,7 +386,8 @@ is the suite engine of both runners (ADR 0231) — import them, do not run them.
   start on a member machine — the host reports a hook error and never a blocked call, since no
   hook can block; the selftest runner is itself a Node program, so it does not start without `node`.
 - `pwsh` (PowerShell 7+) — not needed. No hook, skill script or selftest starts it (ywr-harness ADR 0220,
-  ywr-harness ADR 0240), so the prerequisite check does not name it. On Windows three
+  ywr-harness ADR 0240), so the prerequisite check does not name it. No `.harness.json` runner starts it
+  either: the closed set dropped `pwsh` (ywr-harness ADR 0263). On Windows three
   Windows-only selftest cases start the OS Windows PowerShell 5.1 by its absolute path (ywr-harness ADR 0261).
 - `python` — no script of the plugin runs it since 0.85.0 (ADR 0223). A repository that took an older scaffold keeps its
   `scripts/harness/*.py` files; `/ywr-harness:harness-init` names each one with a `retired:` line and never deletes it.
