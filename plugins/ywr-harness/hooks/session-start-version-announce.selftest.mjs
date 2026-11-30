@@ -55,14 +55,15 @@ const vt = (name, fn, opts = {}) => test(`VA${++caseNo} ${name}`, opts, fn)
 const memo = fn => { let v; let done = false; return () => { if (!done) { v = fn(); done = true } return v } }
 
 // --- child runs --------------------------------------------------------------------------------
-// The host's USERPROFILE, HOME and CLAUDE_CONFIG_DIR never reach a child, and the names clear
-// case-insensitively, as Windows reads them. home '' sets both home variables empty. cfg undefined
-// or '' leaves CLAUDE_CONFIG_DIR unset.
+// The host's USERPROFILE, HOME, CLAUDE_CONFIG_DIR and CLAUDE_CODE_REMOTE never reach a child, and the
+// names clear case-insensitively, as Windows reads them. A host cloud session would otherwise silence
+// every case (ADR 0247). home '' sets both home variables empty. cfg undefined or '' leaves
+// CLAUDE_CONFIG_DIR unset.
 function hookEnv({ home = fxHome, cfg, extra = {} } = {}) {
   const env = {}
   for (const [k, v] of Object.entries(process.env)) {
     const u = k.toUpperCase()
-    if (u === 'USERPROFILE' || u === 'HOME' || u === 'CLAUDE_CONFIG_DIR') continue
+    if (u === 'USERPROFILE' || u === 'HOME' || u === 'CLAUDE_CONFIG_DIR' || u === 'CLAUDE_CODE_REMOTE') continue
     env[k] = v
   }
   // No home means two empty variables, never two missing ones. On Windows a child that lacks
@@ -73,8 +74,8 @@ function hookEnv({ home = fxHome, cfg, extra = {} } = {}) {
   return Object.assign(env, extra)
 }
 // The stdin is the text plus one newline. The result joins stdout and stderr.
-function invokeHook(stdin, hookPath, { home, cfg, cwd } = {}) {
-  const r = spawnSync(process.execPath, [hookPath], { input: Buffer.from(stdin + '\n', 'utf8'), env: hookEnv({ home, cfg }), cwd, windowsHide: true })
+function invokeHook(stdin, hookPath, { home, cfg, cwd, extra } = {}) {
+  const r = spawnSync(process.execPath, [hookPath], { input: Buffer.from(stdin + '\n', 'utf8'), env: hookEnv({ home, cfg, extra }), cwd, windowsHide: true })
   return { out: (r.stdout?.toString('utf8') ?? '') + (r.stderr?.toString('utf8') ?? ''), exit: r.status }
 }
 const newPayload = (fields = {}) => JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'selftest', source: 'startup', cwd: 'C:\\anywhere', ...fields })
@@ -609,6 +610,25 @@ vt('garbage stdin fail-open', () => { assertEmptyStdout(invokeHook('not json at 
 // With no resolvable home the hook is silent. Announce-once is impossible without state, and a
 // per-session fallback is the nag class that ADR 0029 rejected. The statusline still shows the version.
 vt('no home: silent', () => { assertEmptyStdout(invokeHook(newPayload(), hook, { home: '' })) })
+
+// Only the exact value 'true' marks a cloud session, where no state survives (ADR 0247).
+const cloud = v => ({ extra: { CLAUDE_CODE_REMOTE: v } })
+const cloudOlder = memo(() => { setState('2.4.0'); const r = invokeHook(newPayload(), hook, cloud('true')); return { r, state: getState() } })
+vt('cloud session, older state: byte-silent', () => { assertEmptyStdout(cloudOlder().r) })
+vt('cloud session, older state: state untouched', () => { assert.equal(cloudOlder().state, '2.4.0', `state reads [${cloudOlder().state}] (want 2.4.0)`) })
+const cloudAbsent = memo(() => { clearLegacyState(); const r = invokeHook(newPayload(), hook, cloud('true')); return { r, seeded: fs.existsSync(stateFile) } })
+vt('cloud session, no state: byte-silent (no welcome)', () => { assertEmptyStdout(cloudAbsent().r) })
+vt('cloud session, no state: nothing seeded', () => { assert.ok(!cloudAbsent().seeded, 'the hook seeded the state in a cloud session') })
+vt('cloud session: broken own manifest is still reported', () => {
+  assertAnnounce(invokeHook(newPayload(), hookBroken, cloud('true')), ['버전으로 읽을 수 없습니다'], ['업데이트됨', '첫 버전 안내'])
+})
+for (const v of ['false', 'TRUE', '1', '']) {
+  vt(`CLAUDE_CODE_REMOTE '${v}': older state still announces`, () => {
+    setState('2.4.0')
+    assertAnnounce(invokeHook(newPayload(), hook, cloud(v)), ['v2\\.4\\.0 → v2\\.5\\.0', '업데이트됨'], ['기록 실패', '첫 버전 안내'])
+    assert.equal(getState(), '2.5.0', `state reads [${getState()}] (want 2.5.0)`)
+  })
+}
 
 // Mutation confinement: after every case above, the hook's entire write surface contains exactly
 // one file, the state file. Every path the hook constructs derives from <home>/.claude. This proves

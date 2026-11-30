@@ -31,6 +31,7 @@
 //
 // Decision table (ywr-harness ADR 0030, absent-state row amended by ywr-harness ADR 0031):
 // - Own manifest unreadable: reported, never silent. A plugin that cannot read its own manifest is broken.
+// - CLAUDE_CODE_REMOTE exactly 'true', a cloud session: byte-silent, no state write (ywr-harness ADR 0247).
 // - No resolvable config dir (a relative CLAUDE_CONFIG_DIR, or unset with no resolvable home): silent.
 //   Announce-once needs state, and a per-session fallback is the rejected nag.
 // - State path ABSENT: first run. Seed, and when the seed recorded, send a LINK-ONLY welcome with no
@@ -252,6 +253,8 @@ function main(payload) {
   if (!current) {
     return emit({ systemMessage: `[hook:version-announce] 이 플러그인 자체의 .claude-plugin/plugin.json을 버전으로 읽을 수 없습니다 (받은 값: '${inline(currentRaw)}') — ${inline(path.dirname(hooksDir), 300)} 의 설치가 손상되었습니다; 버전 안내는 OFF이며 확인되지 않았습니다.` })
   }
+  // Cloud session: no state survives to the next one, so stay silent (ywr-harness ADR 0247).
+  if (process.env.CLAUDE_CODE_REMOTE === 'true') return
   const currentStr = current.join('.')
   // Every value read from disk or env reaches a message through inline(): a state file with a second
   // line must not start a line of hook output. The raw strings stay for the state write.
