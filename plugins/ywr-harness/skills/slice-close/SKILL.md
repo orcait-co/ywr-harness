@@ -54,7 +54,7 @@ Six parts of the emitter's output belong in the close record:
 - **`gates:`** — the deterministic commands per declared group. A *whole-program* command has no
   per-file scoping: gate on failures in slice files or new with the slice; record pre-existing
   failures elsewhere as debt.
-- **`ungrouped:`** — files no group claims, so **no deterministic gate covers them**. Add a group to
+- **`ungrouped (`** — files no group claims, so **no deterministic gate covers them**. Add a group to
   `.harness.json` or say plainly that those files went ungated.
 - **`review tier:`** with its reason — used by stage 2.
 - **`ignored-tree claims:`** (ywr-harness ADR 0077) — `none — N … checked` is clean; **`NOT CHECKED — git …
@@ -77,7 +77,7 @@ reach an LLM reviewer. Record the exact commands and results verbatim for the cl
 
 The emitter decided the tier mechanically; if it looks wrong, fix `.harness.json`, do not argue it
 here. **This table consumes the slice scope's tier exactly once per slice** — a tier printed for a
-later *fix diff* triggers nothing (its gate and `ungrouped:` output still apply, below).
+later *fix diff* triggers nothing (its gate and `ungrouped (` output still apply, below).
 
 | tier | action |
 |---|---|
@@ -181,7 +181,7 @@ one site gets a bucket per site:
 
 1. **Gates**: `node "${CLAUDE_PLUGIN_ROOT}/scripts/harness_gates.mjs" <every file the fix touched>`
    and every command it prints — never a default run, which re-covers the whole uncommitted slice.
-   Its gate, `ungrouped:` and `ignored-tree claims:` output count exactly as in stage 1; its
+   Its gate, `ungrouped (` and `ignored-tree claims` output count exactly as in stage 1; its
    `review tier:` line is **not** an input to the table above. While iterating, run the touched
    component's own test file directly; a full runner this run prints is the
    close gate, run once on the final tree.

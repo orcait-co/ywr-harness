@@ -10,7 +10,7 @@ The emitter's `ignored-tree claims:` line (ywr-harness ADR 0077) rides the trail
 line in the close record exactly as printed, whichever form it takes:
 
 - **A claim list** — a declared group whose `match` also claims paths the repo's COMMITTED
-  `.gitignore` files exclude, named with the deciding rule (`source:line`). There the `ungrouped:`
+  `.gitignore` files exclude, named with the deciding rule (`source:line`). There the `ungrouped (`
   backstop is blind: a force-added output file is gated as an ordinary member of the group, never
   flagged. Report-only: narrow the match or add a lookahead in `.harness.json` in this slice, or
   say plainly why the overlap stays.

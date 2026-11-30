@@ -16,6 +16,10 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.90.1 — 2026-11-30
+
+- `/ywr-harness:slice-close` 의 안내문이 gate emitter 출력의 한 부분을 `ungrouped:` 라는 라벨로 불렀지만, emitter 가 실제로 찍는 줄은 `ungrouped (N file(s) — ...` 입니다. 문구를 그대로 읽으면 "`ungrouped:` 줄이 없으니 gate 없이 지나간 파일도 없다"고 잘못 기록할 수 있었습니다. 안내문의 라벨을 실제 출력과 같은 `ungrouped (` 로 고쳤습니다. emitter 출력은 바뀌지 않았고, CI 와 pre-commit 훅의 파싱도 그대로입니다 (2026-11-30 prompt audit finding 1).
+
 ## v0.90.0 — 2026-11-30
 
 - 클라우드 세션에서도 멤버가 직접 해야 할 조치를 놓치지 않도록 했습니다. 클라우드 세션에서는 버전 안내가 나오지 않아서(ywr-harness ADR 0247) 클라우드에서만 작업하는 멤버는 CHANGELOG 의 수동 조치 안내를 볼 수 없었습니다. 이제 플러그인의 `CHANGELOG.md` 에서 `- **수동 조치:** ` 로 시작하는 불릿이 수동 조치 표시입니다. 클라우드 세션(`CLAUDE_CODE_REMOTE=true`)에서 버전 안내 훅은 저장소의 `.harness-version` 스탬프보다 새롭고 로드된 버전보다 새롭지 않은 항목에서 이 불릿만 골라 안내합니다. 최대 3건을 버전과 함께 보여 주고 나머지는 건수로 알립니다. 안내는 다른 세션 시작 안내처럼 다음 커밋 전에, 또는 하네스에 대해 물을 때 Claude 가 전합니다 (ywr-harness ADR 0249). 훅은 아무 파일도 쓰지 않습니다 (ywr-harness ADR 0253).
