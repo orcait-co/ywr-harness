@@ -1,4 +1,5 @@
-// SessionStart version-change announcement, once per version (ywr-harness ADR 0030). It registers
+// SessionStart version-change announcement, once per version (ywr-harness ADR 0030). A cloud session
+// keeps no state, so there the hook speaks at each start while the decision-table cloud row holds. It registers
 // WITHOUT a matcher: the state file is the filter, so re-fires on resume, clear, compact and fork
 // at the same version are byte-silent.
 //
@@ -31,7 +32,9 @@
 //
 // Decision table (ywr-harness ADR 0030, absent-state row amended by ywr-harness ADR 0031):
 // - Own manifest unreadable: reported, never silent. A plugin that cannot read its own manifest is broken.
-// - CLAUDE_CODE_REMOTE exactly 'true', a cloud session: byte-silent, no state write (ywr-harness ADR 0247).
+// - CLAUDE_CODE_REMOTE exactly 'true', a cloud session: no state write (ywr-harness ADR 0247). It speaks only the
+//   CHANGELOG bullets marked as manual actions between the repo's .harness-version stamp and the
+//   loaded version, else it is byte-silent (ywr-harness ADR 0253).
 // - No resolvable config dir (a relative CLAUDE_CONFIG_DIR, or unset with no resolvable home): silent.
 //   Announce-once needs state, and a per-session fallback is the rejected nag.
 // - State path ABSENT: first run. Seed, and when the seed recorded, send a LINK-ONLY welcome with no
@@ -58,7 +61,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { readStdin, parseJson, parseJsonLoose, isObject, getProp, psString, ieq, netTrim, emit, sleep, psJoin, inline } from './hook-lib.mjs'
+import { readStdin, parseJson, parseJsonLoose, isObject, getProp, psString, ieq, netTrim, emit, sleep, psJoin, inline, gitRun } from './hook-lib.mjs'
 
 // One link, two shipped surfaces: this constant and the CHANGELOG header. manifest-gate.mjs
 // asserts the two agree, so neither can drift alone.
@@ -236,6 +239,88 @@ function changelogBullets(currentRaw, currentStr) {
   return bullets
 }
 
+/** The bullet prefix that marks a manual action in the CHANGELOG (ywr-harness ADR 0253 decision 1). */
+export const MANUAL_MARKER = '**수동 조치:**'
+const MANUAL_SHOWN = 3          // shown bullets; the rest is a visible count (ywr-harness ADR 0253 decision 5)
+const MANUAL_BULLET_MAX = 1000  // keeps three bullets and the relay copy under the 10,000-character context cap
+
+/**
+ * The marked bullets of every CHANGELOG entry whose heading version is above `stamp` and not above
+ * `current`, in file order, each as { ver, text }. A heading version is the leading x.y.z of its token.
+ */
+export function manualActionsBetween(text, stamp, current) {
+  const found = []
+  let ver = null
+  let cur = null   // the bullet being joined, or null
+  const flush = () => { if (cur && cur.text.startsWith(MANUAL_MARKER)) found.push(cur); cur = null }
+  for (const line of text.split(/\r\n|\n|\r/)) {
+    if (line.startsWith('##') && line.length > 2 && isWs(line[2])) {   // ^##\s
+      flush()
+      ver = null
+      const hm = /^##\s+[vV]([0-9]+)\.([0-9]+)\.([0-9]+)(?![0-9])/.exec(line)
+      const v = hm ? toVersion(hm[1], hm[2], hm[3]) : null
+      if (v && cmpVersion(v, stamp) > 0 && cmpVersion(v, current) <= 0) ver = `${hm[1]}.${hm[2]}.${hm[3]}`
+      continue
+    }
+    if (ver === null) continue
+    if (line.startsWith('- ') && line.length > 2) { flush(); cur = { ver, text: netTrim(line.slice(2)) } }
+    else if (cur && isWs(line[0] ?? 'x') && netTrim(line)) cur.text += ' ' + netTrim(line)
+    else flush()
+  }
+  flush()
+  return found
+}
+
+/**
+ * The stamp triple of `<root>/.harness-version`, or null. The first line, at most 64 bytes, an
+ * optional `v`, one to three numeric components padded to three.
+ */
+function readStamp(root) {
+  try {
+    const sp = path.join(root, '.harness-version')
+    if (!fs.statSync(sp).isFile()) return null
+    const buf = Buffer.alloc(64)
+    const fd = fs.openSync(sp, 'r')
+    let n
+    try { n = fs.readSync(fd, buf, 0, 64, 0) } finally { fs.closeSync(fd) }
+    let t = buf.subarray(0, n).toString('latin1').replace(/^\xef\xbb\xbf/, '')
+    const cut = t.search(/[\r\n]/)
+    if (cut >= 0) t = t.slice(0, cut)
+    const m = /^v?([0-9]+)(?:\.([0-9]+))?(?:\.([0-9]+))?$/i.exec(netTrim(t))
+    return m ? toVersion(m[1], m[2] ?? '0', m[3] ?? '0') : null
+  } catch { return null }
+}
+
+/**
+ * The cloud-session output (ywr-harness ADR 0253): the marked CHANGELOG bullets between the repository's
+ * scaffold stamp and the loaded version, or nothing. It writes nothing. emit() adds the relay.
+ */
+function cloudManualActions(payload, currentRaw, current) {
+  const cwd = psString(getProp(payload, 'cwd'))
+  if (!cwd || !path.isAbsolute(cwd)) return
+  const top = gitRun(['-C', cwd, 'rev-parse', '--show-toplevel'])
+  const root = top.status === 0 ? netTrim(top.text.split(/\r?\n/)[0] ?? '') : ''
+  if (!root) return
+  const stamp = readStamp(root)
+  if (!stamp || cmpVersion(stamp, current) >= 0) return
+  const text = readText(path.join(hooksDir, '..', 'CHANGELOG.md'))
+  if (text === null) return
+  const actions = manualActionsBetween(text, stamp, current)
+  if (!actions.length) return
+  const stampShown = stamp.join('.')
+  const curShown = inline(currentRaw)
+  const shown = actions.slice(0, MANUAL_SHOWN).map(a =>
+    `  • v${inline(a.ver)}: ${inline(a.text.slice(MANUAL_MARKER.length).replace(/\*\*([^\n]+?)\*\*/g, '$1').replace(/`([^`]*)`/g, '$1'), MANUAL_BULLET_MAX)}`)
+  const more = actions.length - shown.length
+  const cut = actions.slice(0, MANUAL_SHOWN).some(a => a.text.length - MANUAL_MARKER.length > MANUAL_BULLET_MAX)
+  let sys = `[hook:version-announce] 이 저장소의 스캐폴드 스탬프(.harness-version)는 v${stampShown}이고, 이 세션의 ywr-harness는 v${curShown}입니다. 그 사이 버전의 CHANGELOG에 멤버가 직접 해야 할 조치가 ${actions.length}건 있습니다:\n${shown.join('\n')}`
+  if (more > 0) sys += `\n  • …외 ${more}건 — 전체는 플러그인의 CHANGELOG.md 에서.`
+  else if (cut) sys += `\n  • 잘린 조치의 전문은 플러그인의 CHANGELOG.md 에서.`
+  sys += `\n조치를 마친 뒤 /ywr-harness:harness-init 을 다시 실행하고 그 결과를 커밋하면 스탬프가 갱신되어 이 안내가 멈춥니다 (ywr-harness ADR 0253).`
+  const ctx = `The repository's scaffold stamp (.harness-version) is v${stampShown} and the loaded ywr-harness is v${curShown}. The plugin CHANGELOG marks manual actions for the member (${actions.length} in all) in the versions between them (ywr-harness ADR 0253). Do not perform these actions unasked.`
+  emit({ systemMessage: sys, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } })
+}
+
 function main(payload) {
   if (!ieq(psString(getProp(payload, 'hook_event_name')), 'SessionStart')) return
 
@@ -253,8 +338,8 @@ function main(payload) {
   if (!current) {
     return emit({ systemMessage: `[hook:version-announce] 이 플러그인 자체의 .claude-plugin/plugin.json을 버전으로 읽을 수 없습니다 (받은 값: '${inline(currentRaw)}') — ${inline(path.dirname(hooksDir), 300)} 의 설치가 손상되었습니다; 버전 안내는 OFF이며 확인되지 않았습니다.` })
   }
-  // Cloud session: no state survives to the next one, so stay silent (ywr-harness ADR 0247).
-  if (process.env.CLAUDE_CODE_REMOTE === 'true') return
+  // Cloud session: no state survives, so only the manual actions past the stamp speak (ywr-harness ADR 0247, ywr-harness ADR 0253).
+  if (process.env.CLAUDE_CODE_REMOTE === 'true') return cloudManualActions(payload, currentRaw, current)
   const currentStr = current.join('.')
   // Every value read from disk or env reaches a message through inline(): a state file with a second
   // line must not start a line of hook output. The raw strings stay for the state write.

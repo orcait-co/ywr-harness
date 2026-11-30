@@ -37,6 +37,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, matchFailures, runNode } from '../lib/selftest-lib.mjs'
 import { RELAY_SESSION_START } from './hook-lib.mjs'
+import { git_result } from '../scripts/harness_git.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const hookSrc = path.join(here, 'session-start-version-announce.mjs')
@@ -642,6 +643,112 @@ for (const v of ['false', 'TRUE', '1', '']) {
     assert.equal(getState(), '2.5.0', `state reads [${getState()}] (want 2.5.0)`)
   })
 }
+
+// === ADR 0253: a cloud session relays the marked manual actions newer than the scaffold stamp ======
+// The fixture repo is a real git work tree, because the hook asks git for the root of the payload cwd.
+// Its .harness-version changes per case. The marked notes span the stamp range on both sides, so the
+// range bounds, the marker rule, the continuation join and the visible cap are all observable.
+const maRepo = path.join(fx, 'ma-repo')
+const maSub = path.join(maRepo, 'sub')
+fs.mkdirSync(maSub, { recursive: true })
+git_result(fx, ['-c', 'init.defaultBranch=main', 'init', '-q', maRepo])
+const maNoRepo = path.join(fx, 'ma-norepo')
+fs.mkdirSync(maNoRepo, { recursive: true })
+fs.writeFileSync(path.join(maNoRepo, '.harness-version'), '2.3.0\n')
+const setStamp = v => { if (v === null) fs.rmSync(path.join(maRepo, '.harness-version'), { force: true }); else fs.writeFileSync(path.join(maRepo, '.harness-version'), v) }
+const maNotes = crlf([
+  '# fixture 릴리스 노트',
+  '',
+  '## v2.6.0 — 2026-08-09',
+  '',
+  '- **수동 조치:** 로드된 버전보다 새 항목은 빠집니다.',
+  '',
+  '## v2.5.0 — 2026-08-05',
+  '',
+  '- 일반 변경입니다.',
+  '- **수동 조치:** 첫 조치는 `백틱`과 **강조**를 지우고',
+  '  다음 줄로 이어집니다.',
+  '- 본문 중간의 **수동 조치:** 는 표시가 아닙니다.',
+  '',
+  '## v2.4.0 — 2026-08-01',
+  '',
+  '- **수동 조치:** 둘째 조치입니다.',
+  '',
+  '## v2.3.0 — 2026-07-28',
+  '',
+  '- **수동 조치:** 스탬프와 같은 버전은 빠집니다.',
+])
+// The loaded version is 2.5.0, so the 2.6.0 entry is out of range above.
+const hookMa = newFixturePlugin('plug-ma', '{"name":"ywr-harness","version":"2.5.0"}', maNotes)
+const maPayload = (cwd = maSub) => newPayload({ cwd })
+const maCloud = (cwd, hookPath = hookMa) => invokeHook(maPayload(cwd), hookPath, cloud('true'))
+const maOut = r => { const j = JSON.parse(r.out.trim()); return { sys: j.systemMessage, ctx: j.hookSpecificOutput?.additionalContext ?? '', j } }
+
+const maRun = memo(() => { setStamp('2.3.0\n'); clearLegacyState(); return maCloud() })
+vt('cloud manual actions: the marked bullets above the stamp speak, newest entry first', () => {
+  assertAnnounce(maRun(), ['v2\\.3\\.0이고', 'v2\\.5\\.0입니다', '2건', 'v2\\.5\\.0: 첫 조치는 백틱과 강조를 지우고 다음 줄로 이어집니다', 'v2\\.4\\.0: 둘째 조치입니다', 'harness-init'],
+    ['로드된 버전보다 새', '스탬프와 같은 버전', '일반 변경', '본문 중간', '`', '\\*\\*', '업데이트됨', '첫 버전 안내', '외 \\d+건'])
+  const { sys } = maOut(maRun())
+  assert.ok(sys.indexOf('v2.5.0: ') < sys.indexOf('v2.4.0: '), `CHANGELOG order lost:\n${sys}`)
+})
+vt('cloud manual actions: the notice is relayed with the SessionStart instruction', () => {
+  const { sys, ctx, j } = maOut(maRun())
+  assert.equal(j.hookSpecificOutput.hookEventName, 'SessionStart')
+  assert.ok(ctx.endsWith(RELAY_SESSION_START + '\n' + sys), `the relay is not the last part of additionalContext:\n${ctx}`)
+  assert.match(ctx, /^The repository's scaffold stamp/, 'the English context does not come first')
+})
+vt('cloud manual actions: no state seeded, the repo unchanged', () => {
+  maRun()
+  assert.ok(!fs.existsSync(stateFile), 'the hook seeded the state in a cloud session')
+  const names = fs.readdirSync(maRepo).filter(n => n !== '.git').sort()
+  assert.deepEqual(names, ['.harness-version', 'sub'], `the repo holds: ${names.join(', ')}`)
+})
+vt('cloud manual actions: a v-prefixed two-part stamp reads as 2.3.0', () => {
+  setStamp('﻿v2.3\r\n')
+  assertAnnounce(maCloud(), ['v2\\.3\\.0이고', '2건'], ['스탬프와 같은 버전'])
+})
+vt('cloud manual actions: a stamp at 2.4.0 leaves only the 2.5.0 action', () => {
+  setStamp('2.4.0\n')
+  assertAnnounce(maCloud(), ['1건', 'v2\\.5\\.0: 첫 조치'], ['둘째 조치', '스탬프와 같은 버전'])
+})
+for (const [name, stamp] of [['equal stamp', '2.5.0\n'], ['newer stamp', '2.6.0\n'], ['missing stamp', null], ['unparseable stamp', 'two point three\n'], ['four-part stamp', '2.3.0.1\n']]) {
+  vt(`cloud manual actions: ${name} is byte-silent`, () => { setStamp(stamp); assertEmptyStdout(maCloud()) })
+}
+vt('cloud manual actions: a relative cwd is byte-silent', () => { setStamp('2.3.0\n'); assertEmptyStdout(maCloud('ma-repo')) })
+vt('cloud manual actions: a cwd outside any git work tree is byte-silent', () => { assertEmptyStdout(maCloud(maNoRepo)) })
+vt('cloud manual actions: no marked bullet in range is byte-silent', () => { setStamp('2.3.0\n'); assertEmptyStdout(maCloud(maSub, hook)) })
+vt('cloud manual actions: a payload without cwd is byte-silent', () => { setStamp('2.3.0\n'); assertEmptyStdout(invokeHook(JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), hookMa, cloud('true'))) })
+vt('cloud manual actions: a non-string cwd is byte-silent', () => { assertEmptyStdout(invokeHook(newPayload({ cwd: 42 }), hookMa, cloud('true'))) })
+vt('cloud manual actions: one cut bullet points to CHANGELOG.md', () => {
+  setStamp('2.4.0\n')
+  const one = newFixturePlugin('plug-ma-one', '{"name":"ywr-harness","version":"2.5.0"}', crlf(['## v2.5.0—2026-08-05', '', `- **수동 조치:** ${'나'.repeat(1500)}`]))
+  assertAnnounce(maCloud(maSub, one), ['1건', 'v2\\.5\\.0: 나', '잘린 조치의 전문', 'CHANGELOG\\.md'], ['외 \\d+건', '—:'])
+})
+vt('cloud manual actions: no CHANGELOG is byte-silent', () => { assertEmptyStdout(maCloud(maSub, hookNoNotes)) })
+// Outside a cloud session the marker changes nothing: the ordinary announce of the loaded entry runs.
+vt('local session: the marker adds no cloud notice', () => {
+  setState('2.4.0')
+  assertAnnounce(invokeHook(maPayload(), hookMa), ['v2\\.4\\.0 → v2\\.5\\.0', '업데이트됨', '일반 변경'], ['스캐폴드 스탬프', '직접 해야 할 조치'])
+})
+
+// The cap: five marked bullets show three, a visible count names two, and a long bullet is cut at
+// 1,000 characters, so three bullets and the relay copy stay under the 10,000-character context cap.
+const longText = '가'.repeat(1500)
+const capNotes = crlf(['## v2.5.0 — 2026-08-05', '', `- **수동 조치:** ${longText}`, '- **수동 조치:** 둘', '- **수동 조치:** 셋', '- **수동 조치:** 넷', '- **수동 조치:** 다섯'])
+const hookCap = newFixturePlugin('plug-ma-cap', '{"name":"ywr-harness","version":"2.5.0"}', capNotes)
+vt('cloud manual actions: 3 shown, the rest counted, a long bullet cut', () => {
+  setStamp('2.4.0\n')
+  const r = maCloud(maSub, hookCap)
+  assertAnnounce(r, ['5건', '셋', '외 2건', 'CHANGELOG\\.md', '가{900}'], ['넷', '다섯', '가{1001}'])
+  const { ctx } = maOut(r)
+  assert.ok(ctx.length < 10000, `additionalContext is ${ctx.length} characters (want under 10,000)`)
+})
+// The parser alone, through the `?lib` import: the range is above the stamp and up to the loaded version.
+vt('manualActionsBetween: range, marker position and join', async () => {
+  const m = await import(pathToFileURL(hookMa).href + '?lib')
+  const got = m.manualActionsBetween(maNotes, [2, 3, 0], [2, 5, 0]).map(a => `${a.ver}|${a.text}`)
+  assert.deepEqual(got, ['2.5.0|**수동 조치:** 첫 조치는 `백틱`과 **강조**를 지우고 다음 줄로 이어집니다.', '2.4.0|**수동 조치:** 둘째 조치입니다.'])
+})
 
 // Mutation confinement: after every case above, the hook's entire write surface contains exactly
 // one file, the state file. Every path the hook constructs derives from <home>/.claude. This proves
