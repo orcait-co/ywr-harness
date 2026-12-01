@@ -12,11 +12,10 @@
 // cwd-fallback carries the same verdicts. Only the git-dependent cases need git and
 // are a reported SKIP without it (the Linux container), never a silent pass.
 //
-// Slice-note rule (ADR 0172): a scaffold that holds scripts/harness/slice_note.mjs is never silent. With no
-// drift the hook states the rule as additionalContext, and only that. The clean-scaffold cases assert the
-// rule (assertRuleOnly, the rule text pinned verbatim). The drift cases also assert the rule follows the
-// drift text (assertRuleTail). The SCHEMA-DRIFT, EXTRACTION-DRIFT, foreign-tree and no-scaffold paths
-// assert it is absent.
+// Rule text (ywr-harness ADR 0266): the hook states no slice rule, slice-note rule or cloud rule. A scaffold with no
+// drift and no finding prints nothing (assertEmptyStdout), in a local and a cloud run. The drift cases assert the
+// context holds no rule text (assertNoRuleText). The SCHEMA-DRIFT, EXTRACTION-DRIFT, foreign-tree and no-scaffold
+// paths assert it is absent as well.
 //
 // Every match-based case carries mustNotMatch as well as mustMatch (the empty-MustNotMatch
 // class), enforced by matchFailures of lib/selftest-lib.mjs.
@@ -108,29 +107,8 @@ function envWithoutPath() {
 const payload = (fields, source = 'startup') => JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'selftest', source, ...fields })
 const run = (cwd, opts) => invokeHook(payload({ cwd }), opts)
 
-// The slice-note rule (ADR 0172), copied VERBATIM as a pin: a reword in the hook must fail here and be a decision.
-const noteRule = "Slice notes (ywr-harness ADR 0172): record each decision of this slice when you make it, with its reason: `node scripts/harness/slice_note.mjs add <kind> \"<what and why>\"`. Kinds: decision (an option chosen), rejected (an option dropped), owner (the owner's answer), fact (a figure established at cost), risk (a known limit or an unverified point). A compaction re-injects the notes, and /ywr-harness:slice-close reads them into the close as input, never proof."
-const ruleMark = R`Slice notes \(ywr-harness ADR 0172\)`   // a regex for a mustNotMatch: the rule's own first words
-// The slice rules (ADR 0183), copied VERBATIM as a pin: the head line, then one line per rule, joined by LF.
-const sliceHead = "ywr-harness slice rules for this repo (ywr-harness ADR 0183). The org guide states the general rules; this repo's CLAUDE.md states its own facts."
-const sliceRuleLines = [
-  "- Review: before a slice closes, run `/code-review` through the Skill tool: `medium` for a small tier and for a full tier (ywr-harness ADR 0215, ywr-harness ADR 0218). `/ywr-harness:slice-close` makes the call. Every finding gets a bucket: fixed, valid with no action, or false on reading. The review invariants are in the file that `.harness.json` `review.canon` names: the `## Review canon` section of `CLAUDE.md` in a new scaffold, where this repo's own invariants replace the harness-init starters (ywr-harness ADR 0217).",
-  "- The review runs once per slice. Every finding gets one of three buckets. The severity limits the bucket: an `important`, `pre_existing` or ungraded finding ends fixed or false on reading, only a `nit` whose fix would change a design or a coverage ends valid with no action with an open item, and a fix that rests on an untested host behaviour gets a probe first; when the owner defers that probe, the finding ends valid with no action as an owner decision, with an open item (ywr-harness ADR 0216). A fix closes with re-run gates over its own files, and every fixed finding except a `nit` gets one fix check (ywr-harness ADR 0215). No fix gets a re-review. When a fix needs more review, record an open item: `node scripts/harness/slice_note.mjs add risk \"open item: review <files and lines> of the <file:line> fix; <why>\"`. A separate rule: a rebase or merge after the review re-arms it only over the overlap: reviewed files that the incoming commits touched, plus each hand-resolved conflict. An empty overlap keeps the review, recorded in the close as `review basis:` (ywr-harness ADR 0028, ywr-harness ADR 0072, ywr-harness ADR 0200).",
-  "- The close: `/ywr-harness:slice-close` writes the handoff and the one commit. The person types it, or the main session calls it; a subagent never calls it (ywr-harness ADR 0201). The session prepares the close: it runs every command that `node scripts/harness/harness_gates.mjs` printed, the review with its fix checks, and verify. It writes no handoff and makes no commit itself. Its ready report ends with the line that `node scripts/harness/harness_gates.mjs --tree` printed after the final edit. After the report the session asks each open owner question with AskUserQuestion, then calls the skill. The close reuses the report only while it is verbatim in the same session; a new session or a compaction summary runs the full close. The close then takes a fresh `--tree` line. An unchanged line still re-runs the emitter. A changed line re-runs the gates and verify, and the review re-arms only over the files that changed between the two trees. A failed snapshot runs every stage (`reference.md` §Prepared of the slice-close skill, ywr-harness ADR 0105, ywr-harness ADR 0072).",
-  "- Handoff: the `handoff` key in `.harness.json` names the resume file. A value that ends in `/` names a directory with one resume file per work line, named after the work line, never after a person. The close that supersedes a `## Current state` section moves it to `docs/handoff-archive/<same filename>`, newest first (ywr-harness ADR 0040).",
-  "- Artifacts: a claude.ai Artifact that this repo publishes has the title `<repo-name> · <purpose>` and is declared under `artifacts` in `.harness.json`; CI then fails when the README lacks its link. A generated Artifact also declares its committed `source` file and a `check` drift gate, and `/ywr-harness:artifact-publish` republishes it with one confirmation, never headless (ywr-harness ADR 0032, ywr-harness ADR 0068).",
-]
-const sliceRules = [sliceHead, ...sliceRuleLines].join('\n')
-// The copy note (ADR 0183): the whole text where the repo CLAUDE.md copies every part.
-const copyNote = "This repo's CLAUDE.md or .claude/CLAUDE.md holds its own copy of part of the ywr-harness slice rules, so the plugin does not repeat that part here. After that copy is deleted, the plugin states the current rules at each session start (ywr-harness ADR 0183)."
-// A fresh scaffold holds `.harness.json`, `slice_note.mjs` and a seed CLAUDE.md with no copy: both parts, a blank line between.
-const ruleText = sliceRules + '\n\n' + noteRule
-// The cloud rule (ADR 0254, ADR 0262), copied VERBATIM as a pin. Only a cloud session with `.harness.json` gets it, last.
-const cloudHead = 'Cloud session (ywr-harness ADR 0254, ywr-harness ADR 0262): the person follows this session through mobile pushes, not the screen. When the ready report of a slice is done, send one PushNotification that names the slice and its state. Send no PushNotification while an AskUserQuestion waits: the host already pushes a waiting question to the phone. An unattended loop in auto mode asks no question: it takes the recommended option and records it '
-const cloudTail = ' The close carries those choices into one handoff open item that lists the deferred owner reviews.'
-const cloudRule = cloudHead + 'with `node scripts/harness/slice_note.mjs add decision "<what and why>"`.' + cloudTail
-// Without the vendored slice_note.mjs, the record step names no script.
-const cloudRuleNoNote = cloudHead + 'in its close record.' + cloudTail
+// A regex for a mustNotMatch: the first words of the slice-note rule, the slice rules and the cloud rule (ywr-harness ADR 0266).
+const ruleMark = R`Slice notes \(ywr-harness ADR 0172\)|slice rules for this repo|Cloud session \(ywr-harness ADR 0254`
 
 // Envelope adapter (file-specific): the nudge speaks through systemMessage and an optional additionalContext, so
 // the matched text joins both. A pattern that lives only in the context half (the direction-blindness
@@ -148,8 +126,6 @@ function nudgeFailures({ out, exit }, mustMatch, mustNotMatch, noNegative = '') 
   } catch { pre.push('stdout is not valid JSON') }
   if (!sys) pre.push('no systemMessage')
   if (ctx && evName !== 'SessionStart') pre.push(`hookSpecificOutput.hookEventName is '${evName}' (want SessionStart — the runtime drops the context otherwise)`)
-  // The slice rules name harness_gates.mjs; a placeholder keeps the file-list patterns about the file list.
-  ctx = ctx.split(sliceRules).join('<SLICE_RULES>')
   return matchFailures(`${sys}\n${ctx}`, { mustMatch, mustNotMatch, noNegative, preFail: pre, label: 'output' })
 }
 function assertNudge(r, mustMatch, mustNotMatch) {
@@ -164,47 +140,25 @@ function assertEmptyStdout({ out, exit }) {
   if (out.trim()) f.push(`expected empty stdout, got: ${out.trim()}`)
   assert.deepEqual(f, [], f.join(' · '))
 }
-// A repo with the vendored script and no drift: the rule is the whole output. That means additionalContext equal to
-// the rule, event SessionStart, and no systemMessage (nothing for a person to act on).
-function assertRuleOnly({ out, exit }, expected = ruleText) {
-  const fails = []
-  if (exit !== 0) fails.push(`exit ${exit} (want 0 — fail-open contract)`)
-  let sys = ''; let ctx = ''; let evName = ''; let keys = ''
-  try {
-    const j = JSON.parse(out.trim())
-    sys = String(j.systemMessage ?? '')
-    keys = Object.keys(j).join(',')
-    ctx = String(j.hookSpecificOutput.additionalContext)
-    evName = String(j.hookSpecificOutput.hookEventName)
-  } catch { fails.push('stdout is not valid JSON') }
-  if (sys) fails.push(`unexpected systemMessage: ${sys}`)
-  if (keys !== 'hookSpecificOutput') fails.push(`top-level keys [${keys}] (want only hookSpecificOutput)`)
-  if (evName !== 'SessionStart') fails.push(`hookEventName '${evName}' (want SessionStart)`)
-  if (ctx !== expected) fails.push(`additionalContext is not exactly the rule: [${ctx}]`)
-  assert.deepEqual(fails, [], `${fails.join(' · ')}\n--- output ---\n${out}`)
-}
-// A drift verdict: additionalContext must END with the rule, set off by ONE blank line, and the drift text
-// must come first. Run next to the assertNudge of the same output.
-function assertRuleTail({ out }) {
+// A drift verdict: additionalContext holds the drift text and no rule text (ywr-harness ADR 0266). Run next to the
+// assertNudge of the same output.
+function assertNoRuleText({ out }) {
   const fails = []
   let ctx = ''
   try { ctx = String(JSON.parse(out.trim()).hookSpecificOutput.additionalContext) } catch { fails.push('stdout is not valid JSON') }
-  if (!ctx.endsWith(`\n\n${ruleText}`)) fails.push('additionalContext does not end with a blank line and the rule')
-  if (ctx.length <= ruleText.length + 2) fails.push('no drift text precedes the rule')
-  if (ctx.indexOf(ruleText) !== ctx.lastIndexOf(ruleText)) fails.push('the rule appears more than once')
+  if (!ctx) fails.push('no additionalContext')
+  if (has(ctx, ruleMark)) fails.push('additionalContext carries rule text')
   if (ctx.length > 6000) fails.push(`context is ${ctx.length} characters (the host caps a hook string at 10,000; this one should stay far below)`)
   assert.deepEqual(fails, [], `${fails.join(' · ')}\n--- output ---\n${out}`)
 }
 // The banner and the context of a run that must be a nudge with a context half.
 const halves = (out) => { const j = jsonOf(out); return { j, sys: String(j?.systemMessage ?? ''), ctx: String(j?.hookSpecificOutput?.additionalContext ?? '') } }
 // A cloud session adds the notice to additionalContext after any hook context, behind the SessionStart instruction, and nothing else (ywr-harness ADR 0248, ywr-harness ADR 0249).
-// A path that states the rule text in a repo with `.harness.json` also ends it with the cloud rule (ADR 0262). A drift
-// banner that ends the run before the rule text passes withRule = false.
-function assertCloudRelay(L, R, withRule = true) {
+function assertCloudRelay(L, R) {
   const l = jsonOf(L.out)
   const r = jsonOf(R.out)
   assert.ok(l !== null && r !== null, `stdout is not valid JSON\n--- local ---\n${L.out}\n--- cloud ---\n${R.out}`)
-  const prior = [l.hookSpecificOutput?.additionalContext, withRule ? cloudRule : ''].filter(Boolean).join('\n\n')
+  const prior = l.hookSpecificOutput?.additionalContext ?? ''
   const want = { ...l, hookSpecificOutput: { ...l.hookSpecificOutput, hookEventName: 'SessionStart',
     additionalContext: (prior ? prior + '\n\n' : '') + RELAY_SESSION_START + '\n' + l.systemMessage } }
   assert.equal(R.exit, 0, `cloud exit ${R.exit} (want 0)`)
@@ -311,8 +265,8 @@ test('SR2 drifted scaffold at the same version reads as a hand-edit', async () =
     ['SCHEMA DRIFT', 'EXTRACTION DRIFT', R`\+\d+ more`, '기준이 STALE', 'direction-blind',
       '리프레시: 이 저장소에서', 'NEWER합니다', 'OLDER합니다', 'ADR 0135', '다른 클론'])
 })
-test('SR3 1 hand-edit branch: the rule follows the drift text', async () => { assertRuleTail(await staleRun()) })
-test('SR3b cloud session: the hand-edit nudge is relayed after its drift text and the rule (SR2 fixture)', async () => {
+test('SR3 1 hand-edit branch: the context holds no rule text', async () => { assertNoRuleText(await staleRun()) })
+test('SR3b cloud session: the hand-edit nudge is relayed after its drift text (SR2 fixture)', async () => {
   assertCloudRelay(await staleRun(), await run(stale, { remote: 'true' }))
 })
 
@@ -332,8 +286,8 @@ test('SR4 repo-ahead stamp flips the advice to update-the-plugin', async () => {
     ['리프레시: 이 저장소에서', '시드는 보존', '기준이 STALE', 'direction-blind', 'SCHEMA DRIFT',
       'EXTRACTION DRIFT'])
 })
-test('SR5 1b repo-ahead branch: the rule follows the drift text', async () => { assertRuleTail(await aheadRun()) })
-test('SR5b cloud session: the repo-ahead nudge is relayed after its drift text and the rule (SR4 fixture)', async () => {
+test('SR5 1b repo-ahead branch: the context holds no rule text', async () => { assertNoRuleText(await aheadRun()) })
+test('SR5b cloud session: the repo-ahead nudge is relayed after its drift text (SR4 fixture)', async () => {
   assertCloudRelay(await aheadRun(), await run(J(fx, 'repo-ahead'), { remote: 'true' }))
 })
 
@@ -353,7 +307,7 @@ test('SR6 repo-behind stamp keeps the refresh advice, direction measured', async
     ['리프레시를 REVERT', 'direction-blind',
       '기준이 STALE', 'SCHEMA DRIFT', 'EXTRACTION DRIFT'])
 })
-test('SR7 1c repo-behind branch: the rule follows the drift text', async () => { assertRuleTail(await behindRun()) })
+test('SR7 1c repo-behind branch: the context holds no rule text', async () => { assertNoRuleText(await behindRun()) })
 
 // 1d. NO STAMP: the advice is direction-blind, and the caveat must sit on the human surface
 //     too, not only in additionalContext. This anchors against an uncaveated 're-run is safe'
@@ -371,7 +325,7 @@ test('SR8 stampless repo gets the direction-blind caveat', async () => {
     ['EQUALS', 'NEWER합니다', 'OLDER합니다',
       '기준이 STALE', 'SCHEMA DRIFT', 'EXTRACTION DRIFT'])
 })
-test('SR9 1d direction-blind branch: the rule follows the drift text', async () => { assertRuleTail(await nostampRun()) })
+test('SR9 1d direction-blind branch: the context holds no rule text', async () => { assertNoRuleText(await nostampRun()) })
 test('SR10 1d the caveat is in the HUMAN banner, not only the context half', async () => {
   const { sys } = halves((await nostampRun()).out)
   assert.ok(has(sys, 'direction-blind') && has(sys, 'REVERT'), `systemMessage='${sys}'`)
@@ -445,31 +399,28 @@ test('SR14 1g a .harness-version directory is no stamp', async () => {
   assertNudge(await run(sdir), ['direction-blind'], ['NEWER합니다', 'OLDER합니다', 'EQUALS', 'SCHEMA DRIFT'])
 })
 
-// 2. freshly scaffolded repo -> no drift, but the scaffold holds slice_note.mjs (the template map places it), so
-//    the slice-note rule (ADR 0172) is the whole output: additionalContext only, exactly the rule, no systemMessage.
-test('SR15 fresh scaffold states only the slice-note rule', async () => { assertRuleOnly(await run(fresh)) })
+// 2. freshly scaffolded repo -> no drift and no finding: the hook prints nothing (ywr-harness ADR 0266).
+test('SR15 fresh scaffold prints nothing', async () => { assertEmptyStdout(await run(fresh)) })
 
-// 2a. SAME repo on every other source: the hook is matcher-less, so a compaction (and a start, resume, clear, fork)
-//     carries the rule too. It is the one fact a compaction summary loses and this hook re-injects.
+// 2a. SAME repo on every other source: the hook is matcher-less, and each source prints nothing here.
 for (const src of ['compact', 'startup', 'resume', 'clear', 'fork']) {
-  test(`SR16 2a source=${src} still states the rule`, async () => {
-    assertRuleOnly(await invokeHook(payload({ cwd: fresh }, src)))
+  test(`SR16 2a source=${src} prints nothing`, async () => {
+    assertEmptyStdout(await invokeHook(payload({ cwd: fresh }, src)))
   })
 }
 
 describe('2b chain', { concurrency: 1 }, () => {
-// 2b. the vendored script absent -> the placement map says it is missing -> drift, named `(missing)`, and no rule:
-//     the rule is a fact about a scaffold that holds the script. The file must also be a file: a directory of that
-//     name is no script (isFile), the same drift and the same absence of the rule.
+// 2b. the vendored script absent -> the placement map says it is missing -> drift, named `(missing)`, and no rule text.
+//     The file must also be a file: a directory of that name is no script (isFile), the same drift.
 const noNote = J(fx, 'repo-nonote')
-test('SR17 2b identical placements but slice_note.mjs absent: drift (missing), no rule', async () => {
+test('SR17 2b identical placements but slice_note.mjs absent: drift (missing), no rule text', async () => {
   await copy(base, noNote)
   rm(J(noNote, 'scripts/harness/slice_note.mjs'))
   assertNudge(await run(noNote),
     ['1개의 벤더링된 툴체인 파일', R`slice_note\.mjs \(missing\)`, '제안만 합니다'],
     [ruleMark, 'SCHEMA DRIFT', 'EXTRACTION DRIFT', R`node scripts/harness/slice_note\.mjs add`])
 })
-test('SR18 2b a directory named slice_note.mjs is no script: drift (missing), no rule', async () => {
+test('SR18 2b a directory named slice_note.mjs is no script: drift (missing), no rule text', async () => {
   const noteDir = J(fx, 'repo-notedir')
   await copy(noNote, noteDir)
   mk(J(noteDir, 'scripts/harness/slice_note.mjs'))
@@ -478,24 +429,22 @@ test('SR18 2b a directory named slice_note.mjs is no script: drift (missing), no
 
 })
 
-// 2c. a repo that is scaffolded and drifted, with the script present: the drift text first, then the rule
-//     (see the assertRuleTail calls beside the drift cases 1, 1b, 1c, 1d, 10b-2 and 13b for each branch).
+// 2c. a repo that is scaffolded and drifted, with the script present: the drift text and no rule text
+//     (see the assertNoRuleText calls beside the drift cases 1, 1b, 1c, 1d, 10b-2 and 13b for each branch).
 const compactRun = lazy(() => invokeHook(payload({ cwd: stale }, 'compact')))
 test('SR19 2c drift on a compact start: the nudge is unchanged', async () => {
   assertNudge(await compactRun(),
-    ['repo-stale', '2개의 벤더링된 툴체인 파일', 'hand-edit', '제안만 합니다', rxEscape(`<SLICE_RULES>\n\n${noteRule}`)],
-    ['SCHEMA DRIFT', 'EXTRACTION DRIFT'])
+    ['repo-stale', '2개의 벤더링된 툴체인 파일', 'hand-edit', '제안만 합니다'],
+    ['SCHEMA DRIFT', 'EXTRACTION DRIFT', ruleMark])
 })
-test('SR20 2c drift on a compact start: the rule follows the drift text', async () => { assertRuleTail(await compactRun()) })
+test('SR20 2c drift on a compact start: the context holds no rule text', async () => { assertNoRuleText(await compactRun()) })
 
-// 3. seed-only edits -> no drift: seeds are the repo's decisions, never compared (ADR 0033). The rule only.
-test('SR21 seed edits state only the rule (no drift)', async () => { assertRuleOnly(await run(seed)) })
+// 3. seed-only edits -> no drift: seeds are the repo's decisions, never compared (ADR 0033). Nothing prints.
+test('SR21 seed edits print nothing (no drift)', async () => { assertEmptyStdout(await run(seed)) })
 
 describe('3a-3d chain', { concurrency: 1 }, () => {
-// 3a. A repo CLAUDE.md that still holds the pre-0.72.0 seed copy (ADR 0183) never gets a rule twice. Each rule has
-//     its own markers: phrases only its old seed bullet held, in CLAUDE.md or .claude/CLAUDE.md. A left-out rule is
-//     replaced by the copy note. A bare mention of the workflow, the command or an ADR citation is no copy. An
-//     unreadable CLAUDE.md is no copy. No .harness.json: the slice-note rule alone.
+// 3a. A repo CLAUDE.md that still holds the pre-0.72.0 seed copy (ADR 0183) gets the retired-text finding and no rule
+//     text (ywr-harness ADR 0266). A bare mention of the workflow, the command or an ADR citation is no finding.
 const oldSeed = `- Adversarial code review before closing a slice (\`/ywr-harness:slice-close\` builds the call):
   Put house-specific review angles in \`args.lensExtra\` rather than redefining the lens set.
 - The review runs once per slice ... recorded in the close as \`review basis:\` (ywr-harness ADR 0072).
@@ -512,32 +461,29 @@ let seedText = ''
 let run3a
 const setCopyClaude = (extra) => write(cpClaude, seedText + '\n' + extra + '\n')
 
-test('SR22 3a the old seed copies every rule, its close bullet is retired: the close rule, the copy note, the retired part', async () => {
+test('SR22 3a the old seed copy holds a retired close bullet: one retired-text finding, no drift, no rule text', async () => {
   await copy(fresh, cp)
   seedText = read(cpClaude)
   setCopyClaude(oldSeed)
   const r = await run(cp)
-  // ADR 0197 retired sessionModel and the ADR 0190 review-call fill: a copy without it gets no fill. The old close bullet
-  // holds retired text (ADR 0207, `The close is owner-typed`), so that copy is no copy: the close rule is stated, the other
-  // copied rules stay left out, the copy note follows, the retired-text part comes last, and a person gets one line.
+  // The old close bullet holds retired text (ADR 0207, `The close is owner-typed`): a person gets one line.
   assertNudge(r,
-    [rxEscape('CLAUDE.md (`The close is owner-typed`: v0.72.0, ywr-harness ADR 0201)'), 'seed 파일 1개', '직접 고쳐야', 'ADR 0207', '제안만 합니다'],
+    [rxEscape('CLAUDE.md (`The close is owner-typed`: v0.72.0, ywr-harness ADR 0201)'), 'seed 파일 1개', '직접 고쳐야', 'ADR 0207', '제안만 합니다',
+      'ywr-harness ADR 0266'],
     ['SCHEMA DRIFT', 'EXTRACTION DRIFT', '템플릿과 다릅니다', 'Put house review angles', 'review basis:', ruleMark])
   run3a = r
 })
-test('SR23 3a the retired close copy: exactly the head and the close rule, the copy note, then the retired part', async () => {
+test('SR23 3a the retired close copy: additionalContext is the retired part alone', async () => {
   const { ctx } = halves(run3a.out)
-  assert.ok(ctx.startsWith([sliceHead, sliceRuleLines[2]].join('\n') + '\n\n' + copyNote + '\n\nRetired seed text (ywr-harness ADR 0207): '),
-    `additionalContext: [${ctx}]`)
+  assert.ok(ctx.startsWith('Retired seed text (ywr-harness ADR 0207): ') && !ctx.includes('\n\n'), `additionalContext: [${ctx}]`)
 })
-test('SR23b cloud session: the cloud rule follows the copy note and the retired part, last (SR22 fixture)', async () => {
+test('SR23b cloud session: the retired-text finding is relayed (SR22 fixture)', async () => {
   assertCloudRelay(run3a, await run(cp, { remote: 'true' }))
 })
 
 // 3b. Retired seed text (ADR 0207), driven by the hook's own table: every phrase goes into every file its row names,
 //     so every row must fire once per file. CLAUDE.md gets each phrase wrapped over lines (the match collapses
-//     whitespace); .claude/CLAUDE.md gets it on one line, so its copy markers hit and the restated rules prove that a
-//     copy holding retired text is no copy. One hook run without drift, one with drift; the same repo copy as 3a.
+//     whitespace); .claude/CLAUDE.md gets it on one line. One hook run without drift, one with drift; the same repo copy as 3a.
 // The table is read out of the hook source, from `const CLAUDE_FILES` to the closing bracket of RETIRED_SEED, and
 // evaluated alone. The hook is never imported, because its last lines read stdin and run main on load.
 const hookSrc = read(hook)
@@ -548,12 +494,10 @@ test('SR24 3b the retired table reads from the hook', async () => {
   assert.ok(retiredRows.length > 0 && !retiredRows.some((r) => !r.phrase), `rows: ${retiredRows.length}`)
 })
 const squashed = (text) => text.replace(/\s+/gu, ' ')
-test('SR25 3b each row: a real seed placement, absent from the current seed and from the slice rules, a well-formed version and ADR', async () => {
-  const pinned = squashed(sliceRules + ' ' + noteRule + ' ' + copyNote)
+test('SR25 3b each row: a real seed placement, absent from the current seed, a well-formed version and ADR', async () => {
   const tableFails = []
   for (const row of retiredRows) {
     if (!/^\d+\.\d+\.\d+$/u.test(row.version) || !/^\d{4}$/u.test(row.adr)) tableFails.push(`${row.phrase}: version '${row.version}' or adr '${row.adr}' is malformed`)
-    if (pinned.includes(row.phrase)) tableFails.push(`${row.phrase}: the current slice rules hold it`)
     for (const f of row.files) {
       // .claude/CLAUDE.md is no placement; its seed text is CLAUDE.md's.
       const placed = J(base, f === '.claude/CLAUDE.md' ? 'CLAUDE.md' : f)
@@ -629,7 +573,7 @@ test('SR27 3b every retired phrase in every file it names: one line names each f
   const retPatterns = [`seed 파일 ${retFiles.size}개`, '직접 고쳐야', rxEscape(path.join('harness-init', 'templates'))]
   assertNudge(run3b, retPatterns, ['SCHEMA DRIFT', 'EXTRACTION DRIFT', '템플릿과 다릅니다', R`\+\d+ more`])
 })
-test('SR28 3b each row fires once per file, the once and close rules are restated, the retired part is last', async () => {
+test('SR28 3b each row fires once per file, the retired part is the whole context', async () => {
   const { sys: sys3b, ctx: ctx3b } = halves(run3b.out)
   const rowFails = []
   for (const row of retiredRows) {
@@ -637,9 +581,7 @@ test('SR28 3b each row fires once per file, the once and close rules are restate
     const n = sys3b.split(item).length - 1
     if (n !== row.files.length) rowFails.push(`${row.phrase}: ${n} hits in the line (want ${row.files.length})`)
   }
-  const lastPart = ctx3b.substring(ctx3b.lastIndexOf('\n\n') + 2)
-  if (!lastPart.startsWith('Retired seed text (ywr-harness ADR 0207): ')) rowFails.push('the retired part is not the last part of additionalContext')
-  for (const i of [1, 2]) if (!ctx3b.includes(sliceRuleLines[i])) rowFails.push(`slice rule ${i} is not restated although its copy holds retired text`)
+  if (!ctx3b.startsWith('Retired seed text (ywr-harness ADR 0207): ') || has(ctx3b, ruleMark)) rowFails.push('additionalContext is not the retired part alone')
   if (ctx3b.length > 9000 || sys3b.length > 9000) rowFails.push(`a string is long: ctx ${ctx3b.length}, sys ${sys3b.length} (the host caps each at 10,000)`)
   assert.deepEqual(rowFails, [], rowFails.join(' · '))
 })
@@ -670,45 +612,12 @@ test('SR30 3b drift and retired text: two banner lines in that order, the drift 
   }
 })
 
-test('SR31 3a slice-note copy only: the slice rules and the copy note', async () => {
-  setCopyClaude('- Notes: `node scripts/harness/slice_note.mjs add <decision|rejected|owner|fact|risk> "x"`')
-  assertRuleOnly(await invokeHook(payload({ cwd: cp }, 'compact')), sliceRules + '\n\n' + copyNote)
-})
-
-// The close rule's second copy marker (ADR 0201): CLAUDE.md holds ONLY the new close wording, 'main session calls it', and
-// no 'owner-typed'. This piggybacks on the .claude/CLAUDE.md run (no extra hook run): the review rule is left out by its
-// marker in that file, the close rule by the new wording in CLAUDE.md, and the once-per-slice, handoff and artifact rules stay.
-let run3aNew
-test('SR32 3a review-rule copy in .claude/CLAUDE.md and the new close wording alone (main session calls it, no owner-typed) in CLAUDE.md: the close and review rules are left out, the other rules and the slice-note rule stay, the copy note', async () => {
-  setCopyClaude('- The close: the person types it, or the main session calls it after the ready report.')
-  mk(J(cp, '.claude'))
-  setContent(J(cp, '.claude/CLAUDE.md'), 'House review angles go in args.lensExtra.')
-  run3aNew = await run(cp)
-  rm(J(cp, '.claude'))
-  const noReviewNoClose = [sliceHead, sliceRuleLines[1], sliceRuleLines[3], sliceRuleLines[4]].join('\n')
-  assertRuleOnly(run3aNew, noReviewNoClose + '\n\n' + noteRule + '\n\n' + copyNote)
-})
-test('SR33 3a the new-wording-only case: CLAUDE.md holds no owner-typed, the close rule text is absent from the output, the once-per-slice rule is present', async () => {
-  assert.ok(!read(cpClaude).includes('owner-typed') && !has(run3aNew.out, 'The close: `/ywr-harness:slice-close`') && has(run3aNew.out, 'The review runs once per slice'),
-    'the premise of the new-wording case does not hold')
-})
-
-test('SR34 3a a bare mention of the review command is no copy: the full text', async () => {
-  setCopyClaude('Run /code-review on PRs. We call slice_note.mjs add by hand.')
-  assertRuleOnly(await run(cp))
-})
-
-test('SR35 3a ADR citations alone are no copy: the full text', async () => {
-  setCopyClaude('Our REVIEW.md follows ywr-harness ADR 0054; see also ywr-harness ADR 0028, 0040, 0072, 0105, 0032, 0068 and ywr-harness ADR 0172.')
-  assertRuleOnly(await run(cp))
-})
-
 // 3d. The review canon (ADR 0215, ADR 0217), on the same copy. The seed declares the canon `CLAUDE.md`, a memory file
-//     that the session loads at its start, so it needs no import: the rule only, even beside a root REVIEW.md that the
+//     that the session loads at its start, so it needs no import: nothing prints, even beside a root REVIEW.md that the
 //     declaration does not name. The import cases below run on the legacy shape, a repo that an earlier scaffold seeded: a
-//     root REVIEW.md that `.harness.json` declares as the canon. A CLAUDE.md that is a folder is no copy and imports
-//     nothing: the full rule text, then the canon part, and one Korean line that names the canon. The last two cases
-//     leave the canon undeclared: a root REVIEW.md then takes the default, and without it the default is CLAUDE.md.
+//     root REVIEW.md that `.harness.json` declares as the canon. A CLAUDE.md that is a folder imports nothing: the canon
+//     part and one Korean line that names the canon. The last two cases leave the canon undeclared: a root REVIEW.md then
+//     takes the default, and without it the default is CLAUDE.md.
 const hjPath = J(cp, '.harness.json')
 let hjText = ''
 function setCopyCanon(canon) {
@@ -718,7 +627,7 @@ function setCopyCanon(canon) {
   else h.review.canon = canon
   write(hjPath, JSON.stringify(h, null, 2))
 }
-const canonPart = '\n\nReview canon import (ywr-harness ADR 0215, ywr-harness ADR 0217): '
+const canonPart = 'Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0217): '
 const canonLine = (out) => {   // the canon line in the banner and the canon part in the context
   const { j, sys, ctx } = halves(out)
   return j !== null && /review canon `REVIEW\.md`/iu.test(sys) && ctx.includes(canonPart)
@@ -731,10 +640,10 @@ test('SR36 3d fixture: the seed declares canon CLAUDE.md and imports nothing', a
   run3dFirst = await run(cp)
   assert.ok(/"canon":\s*"CLAUDE\.md"/iu.test(hjText) && !/(^|\s)@\S/u.test(seedText), 'the seed no longer declares a memory-file canon or holds an @ import')
 })
-test('SR37 3d a canon in CLAUDE.md needs no import, a root REVIEW.md the declaration does not name is not checked: the rule only', async () => {
-  assertRuleOnly(run3dFirst)
+test('SR37 3d a canon in CLAUDE.md needs no import, a root REVIEW.md the declaration does not name is not checked: nothing prints', async () => {
+  assertEmptyStdout(run3dFirst)
 })
-test('SR38 3d a CLAUDE.md that is no file imports nothing: the full rule, the canon part last, one Korean line, exit 0', async () => {
+test('SR38 3d a CLAUDE.md that is no file imports nothing: the canon part alone, one Korean line, exit 0', async () => {
   setCopyCanon('REVIEW.md')
   rm(cpClaude)
   mk(cpClaude)
@@ -746,13 +655,13 @@ test('SR38 3d a CLAUDE.md that is no file imports nothing: the full rule, the ca
   else {
     if (!/^\[hook:scaffold-refresh-nudge\] .+review canon `REVIEW\.md`.+ywr-harness ADR 0215/iu.test(sys) || sys.includes('\n')) canonFails.push(`systemMessage is not one canon line: [${sys}]`)
     if (!sys.includes('`## Review canon`') || !sys.includes('ywr-harness ADR 0217')) canonFails.push(`systemMessage does not name the \`## Review canon\` section and ywr-harness ADR 0217: [${sys}]`)
-    if (!ctx.startsWith(ruleText + canonPart)) canonFails.push(`additionalContext is not the full rule, then the canon part: [${ctx}]`)
+    if (!ctx.startsWith(canonPart) || has(ctx, ruleMark)) canonFails.push(`additionalContext is not the canon part alone: [${ctx}]`)
     if (!ctx.includes('## Review canon') || !ctx.includes('review.canon')) canonFails.push(`additionalContext does not name the section and the review.canon move: [${ctx}]`)
   }
   assert.deepEqual(canonFails, [], `${canonFails.join(' · ')}\n--- output ---\n${r.out}`)
 })
-// The canon line is a systemMessage beside the rule context, the one output that is not a drift verdict.
-test('SR38b cloud session: the canon line is relayed after the rule context (SR38 fixture)', async () => {
+// The canon line is a systemMessage beside its context, an output that is not a drift verdict.
+test('SR38b cloud session: the canon line is relayed in additionalContext (SR38 fixture)', async () => {
   const L = await run(cp)
   assert.ok(canonLine(L.out), 'the SR38 state is gone — the local output is no canon line')
   assertCloudRelay(L, await run(cp, { remote: 'true' }))
@@ -774,7 +683,7 @@ test('SR40 3d an indented line right after a closing fence imports nothing: the 
   assert.ok(canonLine(r.out), r.out)
 })
 // An ATX heading, a setext underline and a thematic break at column 0 end the paragraph too (fact 256). Mutation
-// anchor: dropping any one of the three keeps its line, and the hook prints the rule only.
+// anchor: dropping any one of the three keeps its line, and the hook prints nothing.
 test('SR41 3d an indented line right after a heading, a setext underline or a thematic break imports nothing: the canon line and part', async () => {
   setContent(J(cp, '.claude/CLAUDE.md'), '# Head\n    @../REVIEW.md\n\nSetext\n===\n    @../REVIEW.md\n\n***\n    @../REVIEW.md\n')
   const r = await run(cp)
@@ -782,43 +691,43 @@ test('SR41 3d an indented line right after a heading, a setext underline or a th
 })
 // Inside a list item the closing fence is indented, and the next indented line is item text that the host loads
 // (fact 256). Mutation anchor: a closing fence that ends the paragraph at any indent drops the line.
-test('SR42 3d an indented line after a fence inside a list item imports: the rule only', async () => {
+test('SR42 3d an indented line after a fence inside a list item imports: nothing prints', async () => {
   setContent(J(cp, '.claude/CLAUDE.md'), `- item\n  ${fence}\n  x\n  ${fence}\n    @../REVIEW.md\n`)
-  assertRuleOnly(await run(cp))
+  assertEmptyStdout(await run(cp))
 })
-test('SR43 3d CLAUDE.local.md imports @REVIEW.md: the rule only', async () => {
+test('SR43 3d CLAUDE.local.md imports @REVIEW.md: nothing prints', async () => {
   // The next case proves the CLAUDE.local.md import alone, so this file must import nothing again.
   setContent(J(cp, '.claude/CLAUDE.md'), 'No import here.')
   // An import in CLAUDE.local.md counts: the session loads it.
   setContent(J(cp, 'CLAUDE.local.md'), 'Mine: @REVIEW.md')
   const r = await run(cp)
   rm(J(cp, 'CLAUDE.local.md'))
-  assertRuleOnly(r)
+  assertEmptyStdout(r)
 })
 // The absolute token through the copy's 8.3 short alias, where the host has one: git reports the long root, and a
 // lexical compare would read the short spelling as another file (the GitHub Windows runner's TEMP is a short name).
-test('SR43b 3d an absolute import through the 8.3 short alias: the rule only', { skip: shortAlias(fx) === '' ? 'no 8.3 short name for the fixture root on this host' : false }, async () => {
+test('SR43b 3d an absolute import through the 8.3 short alias: nothing prints', { skip: shortAlias(fx) === '' ? 'no 8.3 short name for the fixture root on this host' : false }, async () => {
   const cpShort = shortAlias(cp)
   assert.ok(cpShort !== '', `no short alias for ${cp}`)
   setContent(J(cp, 'CLAUDE.local.md'), `Mine: @${cpShort.replaceAll('\\', '/')}/REVIEW.md`)
   const r = await run(cp)
   rm(J(cp, 'CLAUDE.local.md'))
-  assertRuleOnly(r)
+  assertEmptyStdout(r)
 })
-test('SR44 3d .claude/CLAUDE.md imports @../REVIEW.md: the rule only', async () => {
+test('SR44 3d .claude/CLAUDE.md imports @../REVIEW.md: nothing prints', async () => {
   // The import resolves against the importing file: `@../REVIEW.md` in .claude/CLAUDE.md is the root canon.
   setContent(J(cp, '.claude/CLAUDE.md'), 'Invariants: @../REVIEW.md')
   const r = await run(cp)
   rm(J(cp, '.claude'))
-  assertRuleOnly(r)
+  assertEmptyStdout(r)
 })
-test('SR45 3d a declared canon that does not exist: the rule only', async () => {
+test('SR45 3d a declared canon that does not exist: nothing prints', async () => {
   // A declared canon that does not exist is not checked: the emitter names it NOT FOUND instead.
   setCopyCanon('docs/NO-SUCH-CANON.md')
   const r = await run(cp)
   rm(cpClaude)
   setCopyClaude('')
-  assertRuleOnly(r)
+  assertEmptyStdout(r)
 })
 test('SR46 3d an undeclared canon beside a root REVIEW.md that nothing imports: the canon line and part name REVIEW.md', async () => {
   // No `review.canon` and a root REVIEW.md that nothing imports: the default is that file, so the canon line names it.
@@ -826,24 +735,24 @@ test('SR46 3d an undeclared canon beside a root REVIEW.md that nothing imports: 
   const { j, sys, ctx } = halves((await run(cp)).out)
   assert.ok(j !== null && /review canon `REVIEW\.md`/iu.test(sys) && ctx.includes('the review canon `REVIEW.md` that .harness.json names'), JSON.stringify(j))
 })
-test('SR47 3d an undeclared canon and no REVIEW.md: the default is CLAUDE.md, the rule only', async () => {
-  // No `review.canon` and no REVIEW.md: the default is CLAUDE.md, a memory file, so the rule only.
+test('SR47 3d an undeclared canon and no REVIEW.md: the default is CLAUDE.md, nothing prints', async () => {
+  // No `review.canon` and no REVIEW.md: the default is CLAUDE.md, a memory file, so nothing prints.
   rm(J(cp, 'REVIEW.md'))
   const r = await run(cp)
   write(hjPath, hjText)
-  assertRuleOnly(r)
+  assertEmptyStdout(r)
 })
 
-test('SR48 3a no .harness.json: the slice-note rule alone', async () => {
+test('SR48 3a no .harness.json: nothing prints', async () => {
   rm(J(cp, '.harness.json'))
-  assertRuleOnly(await run(cp), noteRule)
+  assertEmptyStdout(await run(cp))
 })
 
 })
 
 // 4. line-ending-only difference -> silent: the seed .gitattributes makes CRLF/LF checkout
 //    variance legitimate, so raw byte identity would nudge every clone forever
-test('SR49 CRLF-only difference is no drift (the rule only)', async () => { assertRuleOnly(await run(crlf)) })
+test('SR49 CRLF-only difference is no drift (nothing prints)', async () => { assertEmptyStdout(await run(crlf)) })
 
 // 4b. Exact bytes modulo CR (ADR 0033): content, encoding and BOM stay exact. The compare is ordinal, so
 //     a letter-case change, a culture-ignorable U+00AD and a NUL are each drift. A leading BOM is the
@@ -865,14 +774,14 @@ const byteCases = [
 byteCases.forEach((bc, i) => {
   test(`SR50 4b ${bc.n}`, async () => {
     const r = await run(await addByteVariant(`repo-bytes${i + 1}`, bc.mutate))
-    if (bc.silent) assertRuleOnly(r)
+    if (bc.silent) assertEmptyStdout(r)
     else assertNudge(r, ['1개의 벤더링된 툴체인 파일', R`docs/build\.sh`], ['SCHEMA DRIFT', 'EXTRACTION DRIFT', R`\(missing\)`, R`\(unreadable\)`])
   })
 })
 
-// 5. marker-less post-commit -> no drift (the rule only, no nudge): init.mjs refuses a foreign file, so a re-run would
+// 5. marker-less post-commit -> no drift (nothing prints, no nudge): init.mjs refuses a foreign file, so a re-run would
 //    change nothing, and a nudge here would nag forever
-test('SR51 foreign post-commit is no drift (the rule only)', async () => { assertRuleOnly(await run(foreignpc)) })
+test('SR51 foreign post-commit is no drift (nothing prints)', async () => { assertEmptyStdout(await run(foreignpc)) })
 
 // 6. marker-carrying post-commit drifted -> counted like any toolchain file
 test('SR52 guarded post-commit with marker counts', async () => {
@@ -971,7 +880,7 @@ gtest('SR60 10b-2 fetched upstream ahead: pull first, never re-run init (ADR 013
     ['OLDER합니다', '측정된 것입니다', '리프레시: 이 저장소에서', 'genuinely behind', 'NEWER합니다', 'EQUALS',
       'direction-blind', '기준이 STALE', 'SCHEMA DRIFT', 'EXTRACTION DRIFT'])
 })
-gtest('SR61 10b-2 upstream-ahead branch: the rule follows the drift text', async () => { assertRuleTail(run10b2) })
+gtest('SR61 10b-2 upstream-ahead branch: the context holds no rule text', async () => { assertNoRuleText(run10b2) })
 gtest('SR62 10b-2 the sha named is the fetched tip', async () => { assert.ok(/^[0-9a-f]{4,}$/u.test(uaSha), `sha='${uaSha}'`) })
 
 // 10b-3. a feature branch with no upstream and no origin/HEAD: no candidate ref -> no hit (the stamp-direction advice) ...
@@ -1128,7 +1037,7 @@ test('SR78b cloud session: the EXTRACTION DRIFT banner is relayed in additionalC
   const hookPath = await fakeBrokenHook()
   const L = await run(stale, { hookPath })
   assertNudge(L, ['EXTRACTION DRIFT', '배치 맵'], ['템플릿과 다릅니다', 'SCHEMA DRIFT', ruleMark])
-  assertCloudRelay(L, await run(stale, { hookPath, remote: 'true' }), false)
+  assertCloudRelay(L, await run(stale, { hookPath, remote: 'true' }))
 })
 
 // 12b. a partial entry, a pair whose destination is not a string, must fail extraction whole and never
@@ -1245,7 +1154,7 @@ test('SR84 superseded cache copy reports STALE basis, reload not refresh', async
       '2개의 벤더링된 툴체인 파일', R`harness_gates\.mjs`, 'REVERT', '제안만 합니다'],
     [R`v8\.8\.8`, '리프레시: 이 저장소에서', '시드는 보존', 'SCHEMA DRIFT', 'EXTRACTION DRIFT'])
 })
-test('SR85 13b stale-basis branch: the rule follows the drift text', async () => { assertRuleTail(run13b) })
+test('SR85 13b stale-basis branch: the context holds no rule text', async () => { assertNoRuleText(run13b) })
 // Both versions must survive in the human banner alone, not only in the English context half:
 // assertNudge matches the joined banner and context, so a version dropped from an interpolation in
 // the banner would stay green through the context half.
@@ -1371,11 +1280,11 @@ const gitfileRun = lazy(async () => {
 })
 gtest('SR99 14b gitfile .git without a scaffold: silent', async () => { assertEmptyStdout(await gitfileRun()) })
 gtest('SR100 14b a gitfile .git is not proof: git is still asked', async () => { assert.ok((await gitfileRun()).gitCalls >= 1, 'no git call') })
-gtest('SR101 14b core.worktree pointing at a scaffold: git names that work tree and the rule is stated', async () => {
+gtest('SR101 14b core.worktree pointing at a drifted scaffold: git names that work tree and the nudge names it', async () => {
   const redirect = J(fx, 'repo-redirect')
   gitInit(redirect)
-  git_run(redirect, ['config', 'core.worktree', fresh])
-  assertRuleOnly(await invokeSpied(redirect))
+  git_run(redirect, ['config', 'core.worktree', stale])
+  assertNudge(await invokeSpied(redirect), ['repo-stale', '2개의 벤더링된 툴체인 파일'], ['SCHEMA DRIFT', 'repo-redirect'])
 })
 
 // 15. vanished cwd -> silent, and the stdout must be clean (2>&1 is captured, so a stderr wall
@@ -1400,7 +1309,7 @@ test('SR104 schema drift is reported, not swallowed', async () => {
 test('SR104b cloud session: the SCHEMA DRIFT banner is relayed in additionalContext (SR104 fixture)', async () => {
   const L = await invokeHook(payload({}))
   assertNudge(L, ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['템플릿과 다릅니다', 'EXTRACTION DRIFT', ruleMark])
-  assertCloudRelay(L, await invokeHook(payload({}), { remote: 'true' }), false)
+  assertCloudRelay(L, await invokeHook(payload({}), { remote: 'true' }))
 })
 
 // 17b. the received-key list sorts case-insensitively, and a null or blank cwd is drift too
@@ -1480,28 +1389,22 @@ test('R1 hooks.json registers this script once: SessionStart, no matcher, exec-f
   assert.deepEqual(fails, [], fails.join(' · '))
 })
 
-// The cloud rule rides the rule text of a cloud session with `.harness.json` (ADR 0262). SR15 pins the local bytes.
-test('SR115 cloud session: a fresh scaffold ends the rule text with the cloud rule (SR15 fixture)', async () => {
-  assertRuleOnly(await run(fresh, { remote: 'true' }), ruleText + '\n\n' + cloudRule)
+// A cloud session prints nothing where a local one prints nothing (ywr-harness ADR 0266). The fixture holds
+// .harness.json and slice_note.mjs, the two files that once made the hook state rule text.
+test('SR115 a scaffold with .harness.json and slice_note.mjs, no drift, no finding: stdout is empty, local and cloud (SR15 fixture)', async () => {
+  assert.ok(fs.existsSync(J(fresh, '.harness.json')) && fs.existsSync(J(fresh, 'scripts/harness/slice_note.mjs')), 'the fixture lacks .harness.json or slice_note.mjs')
+  assertEmptyStdout(await run(fresh))
+  assertEmptyStdout(await run(fresh, { remote: 'true' }))
 })
-test('SR116 cloud session: no .harness.json, no cloud rule', async () => {
+test('SR116 cloud session: no .harness.json, nothing prints', async () => {
   const d = J(fx, 'repo-cloud-no-hj')
   await copy(fresh, d)
   rm(J(d, '.harness.json'))
-  assertRuleOnly(await run(d, { remote: 'true' }), noteRule)
-})
-test('SR118 cloud session: .harness.json without slice_note.mjs gets the cloud rule that names no script', async () => {
-  const d = J(fx, 'repo-cloud-no-note')
-  await copy(fresh, d)
-  rm(J(d, 'scripts/harness/slice_note.mjs'))
-  // The missing placement is also a drift, so the rule text follows a drift banner and the relay follows the rule text.
-  const { ctx } = halves((await run(d, { remote: 'true' })).out)
-  assert.ok(ctx.includes('\n\n' + cloudRuleNoNote + '\n\n' + RELAY_SESSION_START + '\n'), `additionalContext: [${ctx}]`)
-  assert.ok(!ctx.includes(cloudRule) && !ctx.includes(noteRule), `a rule names the missing script: [${ctx}]`)
+  assertEmptyStdout(await run(d, { remote: 'true' }))
 })
 for (const v of ['TRUE', '1', 'false', '']) {
-  test(`SR117 CLAUDE_CODE_REMOTE=${JSON.stringify(v)} adds no cloud rule (SR15 fixture)`, async () => {
-    assertRuleOnly(await run(fresh, { remote: v }))
+  test(`SR117 CLAUDE_CODE_REMOTE=${JSON.stringify(v)} prints nothing (SR15 fixture)`, async () => {
+    assertEmptyStdout(await run(fresh, { remote: v }))
   })
 }
 

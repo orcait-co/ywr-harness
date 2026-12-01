@@ -22,9 +22,9 @@
 
 ## Working principles
 
-- The org guide states the general rules. While `.harness.json` is at the repo root, the ywr-harness
-  plugin states the slice rules at each session start: the review, the close, the handoff, Artifacts
-  and slice notes (ywr-harness ADR 0183). Add here only this repo's own principles.
+- The org guide states the general rules. The org's managed SessionStart hook states the ywr-harness
+  slice rules at each session start: the review, the close, the handoff, Artifacts and slice notes
+  (ywr-harness ADR 0266). Add here only this repo's own principles.
 
 ## Review canon
 

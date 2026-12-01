@@ -16,6 +16,13 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.94.0 — 2026-12-01
+
+- 플러그인의 세션 시작 훅(`session-start-scaffold-refresh-nudge`)이 더 이상 slice 규칙(리뷰, 한 번만 도는 리뷰, 종료, handoff, Artifact), slice 노트 규칙, 클라우드 세션의 푸시 규칙을 말하지 않습니다. 같은 규칙은 조직 관리 설정의 SessionStart 훅이 모든 세션에서 말합니다. Claude Code 의 Projects 스레드는 플러그인의 SessionStart 훅을 돌리지 않아서, 플러그인이 말하던 규칙은 그 스레드에 닿지 않았습니다 (ywr-harness ADR 0266).
+- 조직 관리 설정 밖에서 플러그인을 쓰는 사람은 이제 slice 규칙을 받지 않습니다. 하네스가 설치된 저장소에 drift 도, 낡은 seed 문구도, review canon import 누락도 없으면 이 훅은 아무것도 출력하지 않습니다. 이 세 가지 안내는 지금처럼 옵니다.
+- seed `CLAUDE.md` 의 Working principles 첫 불릿이 이제 조직의 관리 SessionStart 훅이 규칙을 말한다고 적습니다. 이미 scaffold 된 저장소의 `CLAUDE.md` 는 바뀌지 않습니다. harness-init 은 seed 파일을 덮어쓰지 않습니다.
+- 버전 안내 훅이 첫 안내를 "이 머신" 대신 "이 Claude Code 설정 디렉터리"의 첫 안내라고 말합니다. 안내 상태는 설정 디렉터리마다 따로 저장됩니다 (ywr-harness ADR 0136).
+
 ## v0.93.1 — 2026-12-01
 
 - 플러그인 동작은 바뀌지 않았습니다. 플러그인 안의 테스트가 더 이상 Windows PowerShell 5.1 을 띄우지 않습니다. 잠긴 파일을 다루는 검사(`harness-init` 의 잠긴 seed 파일, 버전 안내 훅의 상태 파일 쓰기 재시도)는 이제 실제 잠금 대신 Node 에서 잠금 오류를 흉내 내며, Windows 뿐 아니라 모든 OS 에서 돕니다. 이제 하네스의 어떤 훅, 스크립트, 테스트도 PowerShell 을 띄우지 않습니다 (ywr-harness ADR 0264).

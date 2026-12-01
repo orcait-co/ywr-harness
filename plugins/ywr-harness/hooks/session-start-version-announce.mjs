@@ -106,7 +106,7 @@ export function newStateExclusive(stateDir, stateFile, value) {
     if (!isDir(stateDir)) fs.mkdirSync(stateDir, { recursive: true })
     const fd = fs.openSync(stateFile, 'wx')
     // Closed in a guarded finally: a close that threw after a completed write would report a
-    // recorded seed as failed and silence the one welcome this machine gets.
+    // recorded seed as failed and silence the one welcome this config dir gets.
     try { fs.writeSync(fd, Buffer.from(value, 'utf8')) } finally { try { fs.closeSync(fd) } catch { /* the bytes landed */ } }
     return true
   } catch { return false }
@@ -364,7 +364,7 @@ function main(payload) {
 
   // ABSENT is a first run (ywr-harness ADR 0031). Anything else keeps the ywr-harness ADR 0030 behavior.
   // A DIRECTORY squatting on the path counts as "exists", because welcoming it would guess
-  // "first run" about a machine that already ran. A probe error also counts as "exists".
+  // "first run" about a config dir that already ran. A probe error also counts as "exists".
   const stateExists = stateExistsAt(stateFile)
   let storedRaw = netTrim(readText(stateFile) ?? '')
   let stored = parseStored(storedRaw)
@@ -384,14 +384,15 @@ function main(payload) {
   }
 
   if (!stored && !stateExists) {
-    // First run on this machine: a fresh install, or the first version carrying this mechanism. The
-    // two are indistinguishable, and the message below is TRUE in both (ywr-harness ADR 0031). It writes
-    // first and then speaks, the reverse of the update path on purpose. The update announcement
-    // protects news, but this one protects nothing the dist README does not carry, so a failed seed
-    // is silent. A seed lost to a concurrent first run is a failed seed (newStateExclusive).
+    // First run in this config dir (ywr-harness ADR 0136): a fresh install, or the first version carrying
+    // this mechanism. The two are indistinguishable, and the message below is TRUE in both
+    // (ywr-harness ADR 0031). It writes first and then speaks, the reverse of the update path on purpose.
+    // The update announcement protects news, but this one protects nothing the dist README does not
+    // carry, so a failed seed is silent. A seed lost to a concurrent first run is a failed seed
+    // (newStateExclusive).
     if (newStateExclusive(stateDir, stateFile, currentRaw)) {
-      const sys = `[hook:version-announce] ywr-harness v${curShown} 적용 중 — 이 머신의 첫 버전 안내입니다(설치 직후이거나, 안내 기능이 이번 버전에서 처음 도착했습니다). 변경 이력: 플러그인의 CHANGELOG.md · 릴리스 노트 탭(하네스 관리자가 재발행할 때만 갱신) ${rnUrl} (claude.ai Team 좌석 로그인 필요)`
-      const ctx = `The ywr-harness plugin v${curShown} is active, and this is its first recorded run on this machine — fresh install, or the first version carrying the announce mechanism (ywr-harness ADR 0031). Release notes: the plugin's CHANGELOG.md (Korean, newest-first — every entry lands here first) and the artifact release-notes tab at ${rnUrl} (refreshed only when the harness owner republishes it, so it may lag CHANGELOG.md — ywr-harness ADR 0224). This welcome appears once per machine; do not repeat it unprompted.`
+      const sys = `[hook:version-announce] ywr-harness v${curShown} 적용 중 — 이 Claude Code 설정 디렉터리의 첫 버전 안내입니다(설치 직후이거나, 안내 기능이 이번 버전에서 처음 도착했습니다). 변경 이력: 플러그인의 CHANGELOG.md · 릴리스 노트 탭(하네스 관리자가 재발행할 때만 갱신) ${rnUrl} (claude.ai Team 좌석 로그인 필요)`
+      const ctx = `The ywr-harness plugin v${curShown} is active, and this is its first recorded run in this Claude Code config directory (ywr-harness ADR 0136) — fresh install, or the first version carrying the announce mechanism (ywr-harness ADR 0031). Release notes: the plugin's CHANGELOG.md (Korean, newest-first — every entry lands here first) and the artifact release-notes tab at ${rnUrl} (refreshed only when the harness owner republishes it, so it may lag CHANGELOG.md — ywr-harness ADR 0224). This welcome appears once per config directory; do not repeat it unprompted.`
       emit({ systemMessage: sys, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } })
     }
     return
@@ -433,7 +434,7 @@ function main(payload) {
     body += `\n(안내 기록 실패: ${inline(stateFile, 300)} 에 쓸 수 없어 이 안내가 반복될 수 있습니다 — ${inline(configDir, 300)} 권한을 확인하세요.)`
   }
 
-  const ctx = `The ywr-harness plugin loaded in this session is v${curShown}; the last version announced on this machine was v${inline(storedRaw)} (marketplace auto-update, ywr-harness ADR 0026 — an update applies at the next session start or at /reload-plugins). Member release notes: the plugin's CHANGELOG.md (Korean, newest-first — every entry lands here first) and the onboarding artifact's release-notes tab at ${rnUrl} (refreshed only when the harness owner republishes it, so it may lag CHANGELOG.md — ywr-harness ADR 0224). If the user asks what changed, read the CHANGELOG entry for v${curShown} rather than answering from memory. This announcement is once-per-version (ywr-harness ADR 0030); do not repeat it unprompted.`
+  const ctx = `The ywr-harness plugin loaded in this session is v${curShown}; the last version announced ${adopted ? 'on this machine (the legacy <home>/.claude state, ywr-harness ADR 0136)' : 'in this Claude Code config directory'} was v${inline(storedRaw)} (marketplace auto-update, ywr-harness ADR 0026 — an update applies at the next session start or at /reload-plugins). Member release notes: the plugin's CHANGELOG.md (Korean, newest-first — every entry lands here first) and the onboarding artifact's release-notes tab at ${rnUrl} (refreshed only when the harness owner republishes it, so it may lag CHANGELOG.md — ywr-harness ADR 0224). If the user asks what changed, read the CHANGELOG entry for v${curShown} rather than answering from memory. This announcement is once-per-version (ywr-harness ADR 0030); do not repeat it unprompted.`
   emit({ systemMessage: body, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } })
 }
 

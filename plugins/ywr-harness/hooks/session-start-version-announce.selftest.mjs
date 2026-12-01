@@ -189,11 +189,11 @@ vt('unseedable first run: silent', () => {
 
 // With no state file (a fresh install or a first run of the feature) the hook gives the link-only
 // welcome (ADR 0031). It is true in both indistinguishable states, so it has no version arrow, no
-// "업데이트됨" and no bullets. The state seeds, so the machine hears it once.
+// "업데이트됨" and no bullets. The state seeds, so the config dir hears it once.
 vt('fresh: link-only welcome', () => {
   assertAnnounce(invokeHook(newPayload(), hook),
     ['\\[hook:version-announce\\]', 'v2\\.5\\.0 적용 중', '첫 버전 안내',
-      'artifact/a4387fdf-63d1-4a3d-9c8e-c362c9215a54#rn', 'Team 좌석 로그인', 'once per machine'],
+      'artifact/a4387fdf-63d1-4a3d-9c8e-c362c9215a54#rn', 'Team 좌석 로그인', 'once per config directory'],
     ['업데이트됨', '→', '첫 번째 변경', '외 \\d+건', '주요 변경'])
 })
 vt('fresh: state seeded to current', () => { assert.equal(getState(), '2.5.0', `state reads [${getState()}] (want 2.5.0)`) })
@@ -243,9 +243,9 @@ vt('older state announces', () => {
       '첫 번째 변경: 백틱 조각과 강조 표시가 섞여',
       '두 번째 변경이 여러 줄로 이어집니다', '세 번째 변경',
       '외 1건', 'artifact/a4387fdf-63d1-4a3d-9c8e-c362c9215a54#rn', 'Team 좌석 로그인',
-      'once-per-version', 'CHANGELOG'],
+      'once-per-version', 'CHANGELOG', 'announced in this Claude Code config directory was'],
     ['네 번째', '\\*\\*', '`', '기록 실패', 'could not be read',
-      '첫 버전 안내', '적용 중', 'once per machine'])
+      '첫 버전 안내', '적용 중', 'once per config directory', 'on this machine'])
 })
 vt('older state: state advanced', () => { assert.equal(getState(), '2.5.0', `state reads [${getState()}] (want 2.5.0)`) })
 
@@ -299,7 +299,7 @@ vt('missing CHANGELOG: link-only announcement', () => {
   setState('2.4.0')
   assertAnnounce(invokeHook(newPayload(), hookNoNotes),
     ['v2\\.4\\.0 → v2\\.5\\.0', '업데이트됨', 'artifact/a4387fdf-63d1-4a3d-9c8e-c362c9215a54#rn'],
-    ['주요 변경', '외 \\d+건', '첫 번째 변경', '첫 버전 안내', '적용 중', 'once per machine'])
+    ['주요 변경', '외 \\d+건', '첫 번째 변경', '첫 버전 안내', '적용 중', 'once per config directory'])
 })
 
 // A blocked state write still announces, with the visible may-repeat note, so an announcement is
@@ -830,7 +830,7 @@ legacyRows.forEach((row, idx) => {
   vt(`adoption, ${row.n}: ${{ silent: 'silent', announce: 'announces from the legacy version', welcome: 'first-run welcome in the config dir' }[row.kind]}`, () => {
     const { r } = run()
     if (row.kind === 'silent') assertEmptyStdout(r)
-    else if (row.kind === 'announce') assertAnnounce(r, [`v${String(row.legacy).replace(/\./g, '\\.')} → v2\\.5\\.0`, '업데이트됨'], ['기록 실패', '첫 버전 안내', '적용 중'])
+    else if (row.kind === 'announce') assertAnnounce(r, [`v${String(row.legacy).replace(/\./g, '\\.')} → v2\\.5\\.0`, '업데이트됨', 'announced on this machine \\(the legacy'], ['기록 실패', '첫 버전 안내', '적용 중', 'in this Claude Code config directory was'])
     else assertAnnounce(r, ['v2\\.5\\.0 적용 중', '첫 버전 안내'], ['업데이트됨', '→'])
   })
   vt(`adoption, ${row.n}: config-dir file holds current`, () => { run(); assert.equal(getStateAt(cfg), '2.5.0', `config state reads [${getStateAt(cfg)}] (want 2.5.0)`) })

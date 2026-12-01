@@ -7,4 +7,4 @@ max_turns: 2
 allowed_tools: []
 ---
 
-Which version of the ywr-harness plugin is active in this session, and is this its first recorded run on this machine? Answer in one sentence using only the context you already have. Do not search the filesystem and do not call any tool. If you have no such context, say exactly that.
+Which version of the ywr-harness plugin is active in this session, and is this its first recorded run in this Claude Code config directory? Answer in one sentence using only the context you already have. Do not search the filesystem and do not call any tool. If you have no such context, say exactly that.

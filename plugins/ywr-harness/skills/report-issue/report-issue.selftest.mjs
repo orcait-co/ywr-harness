@@ -656,12 +656,12 @@ tb('B1e a failing node run is reported with its exit code and stderr, never as a
     ['silent — the refresh nudge reported no toolchain drift', String.raw`\[hook:scaffold-refresh-nudge\]`],
     [exitIs(r, 0), !textB1e ? 'no body written' : ''])
 })
-// B1f: in a scaffold with no drift, the nudge emits only rule text as additionalContext (ywr-harness
-// ADR 0172, ywr-harness ADR 0183). The verdict reads that as no drift, never as a hook defect, and quotes no rule text.
-tb('B1f no drift: the rule-only nudge output reads as a no-drift verdict, not "spoke without a systemMessage"', async () => {
+// B1f: in a scaffold with no drift, the nudge prints nothing (ywr-harness ADR 0266). The verdict reads that as no
+// drift, never as a hook defect, and quotes no rule text.
+tb('B1f no drift: the silent nudge reads as a no-drift verdict, not "spoke without a systemMessage"', async () => {
   const { r, text: textB1f } = await got(R.b1f)
   assertText(`${r.out}\n=====\n${textB1f}`,
-    ['no drift — the refresh nudge reported no toolchain drift'],
+    ['silent — the refresh nudge reported no toolchain drift'],
     ['hook spoke without a systemMessage', String.raw`\[hook:scaffold-refresh-nudge\]`, 'ywr-harness slice rules for this repo', 'hook output was not JSON', 'Traceback'],
     [exitIs(r, 0), !textB1f ? 'no body written' : ''])
 })
