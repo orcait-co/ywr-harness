@@ -203,6 +203,13 @@ textCase('C10 SKILL.md description (frontmatter): the main session calls it once
   ['^description: ', 'the person types it, or the main session calls it after its ready report', 'once every owner question of the slice has an answer', r`A subagent never calls it\.`],
   ['(?i)owner-typed'])
 
+// C10b: a cloud close pushes once, at its end (ADR 0268). What can regress silently is the push moving before
+// the commit, or the line losing its cloud condition and pushing in every local close.
+textCase('C10b stage 5: a cloud close sends one PushNotification after the commit, the branch push and the close report, none earlier', skill,
+  [r`\*\*Cloud push\*\* \(ywr-harness ADR 0268\)`, r`\`CLAUDE_CODE_REMOTE\` is exactly \`true\``,
+    r`After the commit, any push of its branch\s+and the close report, send one \`PushNotification\``, r`Send none\s+earlier in the close\.`],
+  ['(?i)PushNotification[^.]{0,60}before the commit', '(?i)PushNotification[^.]{0,60}at the ready report'])
+
 // C11: the three disposition buckets (ADR 0163). What can regress silently is a "valid, no action"
 // with no record behind it, a "false on reading" with no quoted line, or a two-way wording that
 // lets a true claim close on a bare reason.

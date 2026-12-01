@@ -283,6 +283,10 @@ is written **once**, in that commit's message body (ywr-harness ADR 0090).
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/harness_retro.mjs"` by hand. A follow-up commit only when a
   retro finding changes an ADR, a spec or the docs index (ywr-harness ADR 0017); a "no change" result is not
   resume state and never gets a commit.
+- **Cloud push** (ywr-harness ADR 0268): in a cloud session, `CLAUDE_CODE_REMOTE` is exactly `true`. There the
+  close report is the point where the session stops for the person. After the commit, any push of its branch
+  and the close report, send one `PushNotification` that names the slice and its closed state. Send none
+  earlier in the close. Load the tool first when it is deferred.
 
 The last item of the record is the point of the whole ritual: a close that does not say what it
 did *not* cover reads as complete coverage.
