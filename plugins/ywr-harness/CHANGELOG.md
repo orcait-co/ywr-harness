@@ -16,6 +16,11 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.95.0 — 2026-12-01
+
+- scaffold 가 배치하는 CI `harness-gates.yml` 에서, 기본 브랜치(`main` 등)를 겨냥한 pull request 런이 이제 변경 범위가 아니라 저장소 전체 트리를 감사합니다(`--all`). 그 PR 런은 이제 범위 밖의 파일도 검사하므로, 그룹이 청구하지 않은 파일(`ungrouped`)이나 아티팩트 규칙 위반이 PR 에서 바로 실패로 드러납니다. 다른 브랜치를 겨냥한 PR 은 지금처럼 변경 범위만 봅니다 (ywr-harness ADR 0267).
+- 같은 워크플로의 `dedupe` 작업이 이제 전체 트리 감사를 통과한 런이 있을 때만 push 런의 게이트를 건너뜁니다. 전에는 변경 범위만 본 PR 런이나, 게이트를 건너뛰고 성공으로 끝난 런도 통과로 세어, PR 을 fast-forward 로 `main` 에 올리면 전체 트리 감사가 한 번도 돌지 않을 수 있었습니다. 런 마지막의 `Full-tree audit passed` 스텝이 그 표지입니다. 소비 저장소는 `/ywr-harness:harness-init` 을 다시 실행할 때 받습니다 (ywr-harness ADR 0267, dist #19).
+
 ## v0.94.0 — 2026-12-01
 
 - 플러그인의 세션 시작 훅(`session-start-scaffold-refresh-nudge`)이 더 이상 slice 규칙(리뷰, 한 번만 도는 리뷰, 종료, handoff, Artifact), slice 노트 규칙, 클라우드 세션의 푸시 규칙을 말하지 않습니다. 같은 규칙은 조직 관리 설정의 SessionStart 훅이 모든 세션에서 말합니다. Claude Code 의 Projects 스레드는 플러그인의 SessionStart 훅을 돌리지 않아서, 플러그인이 말하던 규칙은 그 스레드에 닿지 않았습니다 (ywr-harness ADR 0266).

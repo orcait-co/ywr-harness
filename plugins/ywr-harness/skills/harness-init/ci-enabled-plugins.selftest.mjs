@@ -630,3 +630,16 @@ gcase('C11 both unparseable files are named, not only the first', async () => {
   const { r } = (await c11())
   assert.ok(r.code === 1 && M(r.out, String.raw`::error::\.claude/settings\.json 를 파싱할 수 없어`) && M(r.out, String.raw`::error::\.claude/settings\.local\.json 를 파싱할 수 없어`), detail(r))
 })
+
+// --- DD1: the dedupe job finds the marker step by its literal name (ywr-harness ADR 0267) ----------
+// A rename of one side alone makes every push run repeat the gates, and no run fails on it.
+test('DD1 the dedupe jq filter names the last step of the template, and only an --all run starts that step', () => {
+  const text = fs.readFileSync(yml, 'utf8')
+  const names = [...text.matchAll(/^\s*- name: (.+)$/gm)].map((m) => m[1].trim())
+  const last = names[names.length - 1]
+  assert.equal(last, 'Full-tree audit passed', `last step is '${last}'`)
+  assert.ok(text.includes(`select(.name == "${last}" and .conclusion == "success")`), 'the dedupe jq filter does not name the last step')
+  const tail = text.slice(text.lastIndexOf(`- name: ${last}`))
+  assert.ok(tail.includes("if: steps.emit.outputs.audit == 'all'"), 'the marker step runs without the --all condition')
+  assert.ok(text.includes('echo "audit=all" >> "$GITHUB_OUTPUT"'), 'the emit step no longer writes audit=all')
+})

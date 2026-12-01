@@ -35,9 +35,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # push 런은 같은 커밋에서 이미 초록이 된 게이트를 다시 돌리지 않는다(ywr-harness ADR 0258). pull request 에서
-  # 통과한 커밋을 fast-forward 로 올리면 SHA 가 같아 같은 게이트가 두 번 돌고 Actions 분을 두 번 쓴다.
-  # pull_request 와 dispatch 런에서는 이 작업이 건너뛰어져 러너를 띄우지 않는다.
+  # push 런은 같은 커밋에서 전체 트리 감사를 이미 통과한 게이트를 다시 돌리지 않는다(ywr-harness ADR 0258,
+  # ywr-harness ADR 0267). pull request 에서 통과한 커밋을 fast-forward 로 올리면 SHA 가 같아 같은 게이트가 두 번
+  # 돌고 Actions 분을 두 번 쓴다. pull_request 와 dispatch 런에서는 이 작업이 건너뛰어져 러너를 띄우지 않는다.
   dedupe:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -49,9 +49,11 @@ jobs:
     outputs:
       skip: ${{ steps.seen.outputs.skip }}
     steps:
-      # 같은 워크플로 파일, 같은 head SHA, 결론 success 인 다른 런이 있으면 skip=true 다. pull_request 런의 head_sha 는
-      # 테스트 머지 커밋이 아니라 PR head 다. 조회가 실패하면 skip=false 로 게이트를 돌린다: 중복 실행이 검사 없는
-      # 통과보다 낫다. gh 는 GitHub 호스트 러너에 기본 설치되어 있다.
+      # 같은 워크플로 파일, 같은 head SHA, 결론 success 인 다른 런 중 하나가 "Full-tree audit passed" 스텝을 success 로
+      # 마쳤으면 skip=true 다. 런의 결론만 보면 안 된다: 게이트 작업이 건너뛰어진 런도 success 로 끝나고, diff 범위만
+      # 본 PR 런은 전체 트리를 감사하지 않았다(ywr-harness ADR 0267). pull_request 런의 head_sha 는 테스트 머지 커밋이
+      # 아니라 PR head 다. 조회가 하나라도 실패하면 그 런은 세지 않는다: 중복 실행이 검사 없는 통과보다 낫다.
+      # gh 는 GitHub 호스트 러너에 기본 설치되어 있다.
       - name: Look for a green run of this workflow on the same commit
         id: seen
         env:
@@ -63,12 +65,22 @@ jobs:
         run: |
           wf="${WORKFLOW_REF%@*}"
           wf="${wf##*/}"
-          n=$(gh api "repos/$REPO/actions/workflows/$wf/runs?head_sha=$SHA&status=success&per_page=100" --jq "[.workflow_runs[] | select(.id != $RUN_ID)] | length") || n=error
-          case "$n" in
-            ''|*[!0-9]*) echo "dedupe: the run list read failed ($n), so the gates run"; echo "skip=false" >> "$GITHUB_OUTPUT" ;;
-            0) echo "dedupe: no green run of $wf on $SHA, so the gates run"; echo "skip=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "dedupe: $n green run(s) of $wf on $SHA, so the gate job skips"; echo "skip=true" >> "$GITHUB_OUTPUT" ;;
+          skip=false
+          ids=$(gh api "repos/$REPO/actions/workflows/$wf/runs?head_sha=$SHA&status=success&per_page=100" --jq ".workflow_runs[] | select(.id != $RUN_ID) | .id") || ids=error
+          case "$ids" in
+            *[!0-9[:space:]]*) echo "dedupe: the run list read failed ($ids), so the gates run"; ids="" ;;
           esac
+          for id in $ids; do
+            # 스텝 이름은 아래 gates 작업의 마지막 스텝 이름과 바이트 동일해야 한다.
+            n=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[].steps[]? | select(.name == "Full-tree audit passed" and .conclusion == "success")] | length') || n=error
+            case "$n" in
+              ''|*[!0-9]*) echo "dedupe: the job read of run $id failed ($n), so that run does not count" ;;
+              0) echo "dedupe: run $id passed no full-tree audit, so that run does not count" ;;
+              *) echo "dedupe: run $id passed the full-tree audit on $SHA, so the gate job skips"; skip=true; break ;;
+            esac
+          done
+          [ "$skip" = true ] || echo "dedupe: no run of $wf passed the full-tree audit on $SHA, so the gates run"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
   gates:
     needs: dedupe
@@ -118,7 +130,8 @@ jobs:
 
       # 범위 해석의 단일 소스(ywr-harness ADR 0043): 벤더링된 resolve-base.sh 가 범위를 만든다 — 스텝마다
       # 범위 문자열을 인라인으로 조립하면 서로 어긋나고 트리거 표면이 된다. PR 이벤트만 diff 범위를 가진다:
-      # push/dispatch 는 전체 트리 감사(--all / --coverage)라 범위 자체가 없다(ywr-harness ADR 0041).
+      # push/dispatch 는 전체 트리 감사(--all / --coverage)라 범위 자체가 없다(ywr-harness ADR 0041). 기본 브랜치를
+      # 겨냥한 PR 은 범위를 가져도 게이트는 전체 트리로 감사한다(아래 emit 스텝, ywr-harness ADR 0267).
       # blocking 모드: base 를 해석 못 한 PR 런은 이 스텝에서 실패다 — 검사가 돌지 않은 머지는
       # 통과가 아니다(ywr-harness ADR 0041 과 같은 원칙). 값은 env 로만 전달한다 — 워크플로 표현식을 run:
       # 텍스트에 전개하지 않는다(셸 주입 표면). 출력 base 는 검증된 40-hex SHA 이므로 아래
@@ -198,6 +211,9 @@ jobs:
       # 아니라 트리의 속성이고, 각각 green 인 두 PR 이 병합으로 만든 main 상태는 어떤 PR 런도 본
       # 적이 없다(ywr-harness ADR 0041). 리뷰 티어 줄은 감사 모드 문구로 바뀌지만 `review tier:` 접두는
       # 유지된다 — 아래 sed 의 윈도 종결 문장이다.
+      # 기본 브랜치를 겨냥한 PR 도 --all 로 돈다. 그 head 가 fast-forward 로 올라가면 push 런의 dedupe 가 이 런을
+      # 전체 트리 감사로 믿고 게이트를 건너뛰기 때문이다(ywr-harness ADR 0267). 다른 브랜치를 겨냥한 PR 만 --range 다.
+      # audit=all 출력은 아래 docs 드리프트 스텝과 마지막 "Full-tree audit passed" 스텝이 읽는다.
       # base 는 env 로만 받는다 — 이 파일의 resolver 스텝이 스스로 세운 규칙(표현식을 run: 텍스트에
       # 전개하지 않는다)은 그 스텝의 출력에도 적용된다. 값은 resolver 가
       # 정규화한 40-hex SHA 또는 빈 문자열이지만, 패턴 자체를 남기지 않는 쪽이 규칙이다.
@@ -205,11 +221,14 @@ jobs:
         id: emit
         env:
           BASE: ${{ steps.base.outputs.base }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -o pipefail
-          if [ -n "$BASE" ]; then
+          if [ -n "$BASE" ] && [ "$BASE_REF" != "$DEFAULT_BRANCH" ]; then
             "$HARNESS_NODE" scripts/harness/harness_gates.mjs --range "$BASE..HEAD" | tee "$RUNNER_TEMP/gates.txt"
           else
+            echo "audit=all" >> "$GITHUB_OUTPUT"
             "$HARNESS_NODE" scripts/harness/harness_gates.mjs --all | tee "$RUNNER_TEMP/gates.txt"
           fi
 
@@ -615,20 +634,22 @@ jobs:
             "$HARNESS_NODE" scripts/harness/verify_map.mjs
           fi
 
-      # PR 은 검증된 base 범위로 스킵을 판정한다(diff 실패는 실패 — `git diff ... | grep -q .` 는 git 실패를
-      # "docs 변경 없음"으로 읽어 드리프트 검사를 조용히 생략한다). push/dispatch 는 무조건 재빌드한다 —
+      # 다른 브랜치를 겨냥한 PR 은 검증된 base 범위로 스킵을 판정한다(diff 실패는 실패 — `git diff ... | grep -q .` 는
+      # git 실패를 "docs 변경 없음"으로 읽어 드리프트 검사를 조용히 생략한다). 전체 트리 감사(push/dispatch, 기본
+      # 브랜치를 겨냥한 PR — ywr-harness ADR 0267)는 무조건 재빌드한다 —
       # HEAD~1..HEAD 만 보면 여러 커밋 push 의 앞 커밋 docs 변경을 놓친다. 트리 감사와
       # 같은 원칙(ywr-harness ADR 0041)이고, 각각 green 인 두 PR 이 병합으로 만든 중복 id 는 빌더의
       # 결정론적 거부(ywr-harness ADR 0043)가 바로 여기서 main 을 빨갛게 만든다.
-      - name: Docs index drift (PR — when docs sources changed · push/dispatch — always)
+      - name: Docs index drift (range PR — when docs sources changed · full-tree audit — always)
         env:
           BASE: ${{ steps.base.outputs.base }}
+          AUDIT: ${{ steps.emit.outputs.audit }}
         run: |
           if [ ! -f docs/build_docs.mjs ]; then
             echo "docs/build_docs.mjs 없음 — 드리프트 검사 생략(보고됨, 무음 아님)."
             exit 0
           fi
-          if [ -n "$BASE" ]; then
+          if [ -n "$BASE" ] && [ "$AUDIT" != "all" ]; then
             CHANGED=$(git diff --name-only "$BASE..HEAD" -- docs/) || {
               echo "::error::docs 드리프트: 변경 파일 해석에 git 이 실패했습니다 — 검사가 돌지 않은 런은 통과가 아닙니다(ywr-harness ADR 0041)."
               exit 1
@@ -649,3 +670,9 @@ jobs:
             exit 1
           fi
           echo "OK — 커밋된 index 가 소스와 일치합니다."
+
+      # 이 스텝의 이름은 dedupe 작업이 다른 런에서 찾는 표지다. 바꾸면 dedupe 의 jq 필터도 같이 바꾼다. 앞의 모든
+      # 스텝이 통과한 전체 트리 감사 런에서만 돈다(ywr-harness ADR 0267).
+      - name: Full-tree audit passed
+        if: steps.emit.outputs.audit == 'all'
+        run: echo "OK — 이 런은 전체 트리(--all)를 감사했고 모든 게이트를 통과했습니다."
