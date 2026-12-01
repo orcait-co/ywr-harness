@@ -611,6 +611,15 @@ const s50 = go('repo-cloud-worktree', {}, { remote: 'true' }, {
   },
 })
 const s51 = go('repo-cloud-scope-unknown', {}, { remote: 'true', nodeArgs: ['-r', failArgStub('--show-scope')] })
+const oursEnv = { ...process.env, GIT_CONFIG_GLOBAL: globalWith('global-hookspath-ours.gitconfig', '.githooks'), GIT_CONFIG_NOSYSTEM: '1' }
+const s52 = go('repo-cloud-global-ours', {}, { remote: 'true', env: oursEnv })
+const s53 = go('repo-cloud-global-ours-fail', {}, { remote: 'true', env: oursEnv, nodeArgs: ['-r', failWriteStub()] })
+const s54 = go('repo-cloud-worktree-ours', {}, { remote: 'true' }, {
+  prepare: (r) => {
+    fs.appendFileSync(path.join(r, '.git', 'config'), '[extensions]\n\tworktreeConfig = true\n')
+    fs.writeFileSync(path.join(r, '.git', 'config.worktree'), '[core]\n\thooksPath = .githooks\n')
+  },
+})
 
 flushJobs()
 
@@ -756,4 +765,30 @@ gtest('GN51 cloud session: an unreadable per-scope value reports UNKNOWN and wri
     ['repo-cloud-scope-unknown', String.raw`범위별 값을 정상적으로 읽을 수 없습니다 \(git config exit 3\)`, 'UNKNOWN, 아무것도 쓰지 않았습니다'], ['직접 설정했습니다', 'UNSET'])
   assert.deepEqual(configLines(repo, 'core.hooksPath'), [])
   assert.deepEqual(configLines(repo, 'core.fileMode'), modeBefore)
+})
+// Another scope's `.githooks` gets the full --local wiring, as the managed hook does (ywr-harness ADR 0271).
+gtest('GN52 cloud session: a global core.hooksPath of .githooks gets the full --local wiring and names the scope', async () => {
+  const { repo } = s52
+  const R = await s52.result
+  assertNudge(R, ['repo-cloud-global-ours', String.raw`global 범위만 core\.hooksPath=\.githooks`, '직접 설정했습니다',
+    String.raw`only the global scope set core\.hooksPath=\.githooks`, 'ADR 0271', 'repeats the value that git already reads'],
+    ['아무것도 쓰지 않았습니다', 'The hook wrote nothing', '제안만 합니다', 'set in no scope', '덮어쓸 설정이 없고', 'no value to overwrite'])
+  assertCloudRecorded(R)
+  assert.deepEqual(configLines(repo, 'core.hooksPath'), ['.githooks'])
+  assert.deepEqual(configLines(repo, 'core.fileMode'), ['false'])
+  if (!win) for (const h of HOOKS) assert.ok(hasExecBit(repo, h), `${h} got no executable bit`)
+})
+gtest('GN53 cloud session: a failed write under another scope\'s .githooks names that scope and never says UNSET', async () => {
+  const R = await s53.result
+  assertNudge(R, ['repo-cloud-global-ours-fail', String.raw`global 범위가 core\.hooksPath=\.githooks 를 설정하지만`, '단계에서 실패했습니다',
+    String.raw`the global scope sets core\.hooksPath=\.githooks`, 'without the executable bit does not run'],
+    ['UNSET', 'none of it runs locally', '직접 설정했습니다'])
+  assertCloudRelayed(R)
+})
+gtest('GN54 cloud session: a worktree-scope .githooks gets the --local wiring and names the scope', async (t) => {
+  const R = await s54.result
+  const scope = git_result(s54.repo, ['config', '--show-scope', '--get', 'core.hooksPath']).stdout
+  if (!scope.startsWith('worktree')) return t.skip('this git does not read a worktree-scope value — not run (reported, not silent)')
+  assertNudge(R, ['repo-cloud-worktree-ours', String.raw`worktree 범위만 core\.hooksPath=\.githooks`, '직접 설정했습니다'], ['아무것도 쓰지 않았습니다', 'UNSET'])
+  assert.deepEqual(configLines(s54.repo, 'core.hooksPath'), ['.githooks'])
 })

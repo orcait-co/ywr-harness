@@ -528,9 +528,16 @@ const tagsOk = tagVers.length >= 2
 const histName = tagsOk
   ? '3b each row version against the release tags: its release seed lacks the phrase, the release before holds it'
   : '3b each row version against the release tags'
-test(`SR26 ${histName}`, { skip: tagsOk ? false : 'no ywr-harness--v* release tags in this checkout' }, async () => {
+test(`SR26 ${histName}`, { skip: tagsOk ? false : 'no ywr-harness--v* release tags in this checkout' }, async (t) => {
   // A row of the version that plugin.json names, before its tag exists, reads that release's seed from the working tree.
   const curVer = JSON.parse(read(path.join(canonRoot, 'plugins/ywr-harness/.claude-plugin/plugin.json'))).version
+  // A clone that fetched only recent tags has no tag at or below an older row; that is a partial checkout, not a wrong
+  // row. A row inside the local tag range still fails on a missing tag, so a mistyped version is never a SKIP.
+  const below = [...new Set(retiredRows.filter((r) => vcmp(r.version, tagVers[0]) <= 0).map((r) => r.version))]
+  if (below.length) {
+    t.skip(`release tags incomplete: row ${below.join(', ')} is not above the oldest local tag v${tagVers[0]}; run git fetch origin "refs/tags/ywr-harness--v*:refs/tags/ywr-harness--v*"`)
+    return
+  }
   const specs = []
   for (const row of retiredRows) {
     const prev = tagVers.filter((v) => vcmp(v, row.version) < 0).at(-1)
@@ -554,8 +561,7 @@ test(`SR26 ${histName}`, { skip: tagsOk ? false : 'no ywr-harness--v* release ta
     // before must still hold it.
     if (text[s.at] === undefined || text[s.at] === null) { if (s.file !== 'REVIEW.md') fails.push(`${s.phrase} @ ${s.file}: no seed at ${s.at}`) }
     else if (text[s.at].includes(s.phrase)) fails.push(`${s.phrase} @ ${s.file}: the seed of its release still holds it (${s.at})`)
-    if (!s.before) fails.push(`${s.phrase} @ ${s.file}: no release before its version`)
-    else if (!text[s.before] || !text[s.before].includes(s.phrase)) fails.push(`${s.phrase} @ ${s.file}: the seed of the release before does not hold it (${s.before})`)
+    if (!text[s.before] || !text[s.before].includes(s.phrase)) fails.push(`${s.phrase} @ ${s.file}: the seed of the release before does not hold it (${s.before})`)
   }
   assert.deepEqual(fails, [], fails.join('\n'))
 })

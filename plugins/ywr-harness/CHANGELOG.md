@@ -16,6 +16,10 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.96.1 — 2026-12-01
+
+- 클라우드 세션에서 git 훅 연결 훅(`session-start-githooks-nudge`)이, 이 클론의 `--local` 값은 없고 다른 범위(전역 설정 등)만 `core.hooksPath=.githooks` 를 설정한 경우에도 이제 클론을 직접 연결합니다(`core.fileMode=false`, 훅 파일 실행 권한, `--local core.hooksPath=.githooks`). 조직 관리 설정의 SessionStart 훅과 같은 동작입니다. 다른 범위의 그 밖의 값은 지금처럼 바꾸지 않고 이름만 알립니다 (ywr-harness ADR 0271).
+
 ## v0.96.0 — 2026-12-01
 
 - 클라우드 세션에서 `/ywr-harness:slice-close` 가 끝날 때, 종료 커밋과 브랜치 push 와 종료 보고 뒤에 휴대폰 푸시(`PushNotification`)를 한 번 보냅니다. 종료 도중에는 푸시를 보내지 않습니다. 전에는 세션이 종료를 직접 부를 때도 준비 보고 시점에 푸시를 보내서, verify 가 돌기 전에 "준비됨" 푸시가 갈 수 있었습니다 (ywr-harness ADR 0268).
