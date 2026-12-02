@@ -89,8 +89,10 @@ for (const n of Object.keys(pins)) {
 }
 
 // A3: the routing text a model reads when it picks an agent. The worker description says it serves
-// every session model, Opus included, and names neither general-purpose nor ultracode (ADR 0108).
-test('A3 worker description says it serves every session model, Opus included', () => {
+// every session model with no parenthesis after it, and names neither general-purpose nor ultracode
+// (ADR 0108, ADR 0282).
+test('A3 worker description says it serves every session model', () => {
   const wd = agents.worker?.fm.description ?? ''
-  assert.ok(/every session model/iu.test(wd) && /Opus included/iu.test(wd) && !/ultracode|general-purpose/iu.test(wd), `description: ${wd}`)
+  assert.ok(/every session model/iu.test(wd) && !/every session model\s*\(/iu.test(wd) &&
+    !/ultracode|general-purpose/iu.test(wd), `description: ${wd}`)
 })

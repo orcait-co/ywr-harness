@@ -16,6 +16,11 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.99.2 — 2026-12-02
+
+- 위임 에이전트 `ywr-harness:worker` 의 설명문에서 `(Opus included)` 를 지웠습니다 (ywr-harness ADR 0282). 이 괄호는 예전에 Opus 세션이 쓰던 별도 에이전트 `worker-opus` 와 비교하는 문구였고, 그 에이전트는 v0.60.0 에서 없어졌습니다. 설명문은 이제 "every session model" 만 말합니다. `worker` 는 그대로 모든 세션 모델에서 sonnet · effort high 로 돌고, 멤버가 할 일은 없습니다.
+- `/ywr-harness:auto` 의 side check 가 텍스트 없는 답을 받으면 이제 stage 기록(`auto-stages.jsonl`)에 `none` 으로 남깁니다 (ywr-harness spec 0006 §3.7). 지금까지는 같은 경우를 `timeout` 으로 남겨, 시간 초과나 실패한 호출과 구별되지 않았습니다. side check 의 출력 상한 1024 는 그대로입니다. 측정에서 긴 답은 상한에 2048 을 더한 3072 토큰에서 잘렸고, side check 답은 230–548 토큰으로 상한에 닿지 않았습니다.
+
 ## v0.99.1 — 2026-12-02
 
 - `.harness.json` 의 맨 위, `docs`, `verify`, `review`, `retro`, `groups` 항목에 하네스가 모르는 키가 있으면 이제 경고를 냅니다. `loop`, `artifacts`, `review.derived` 는 전부터 경고했습니다 (ywr-harness spec 0007 §3.1). 예를 들어 `review.critcal` 처럼 철자가 틀린 키는 지금까지 아무 말 없이 무시되어 critical 목록이 비었습니다. 이제 게이트 에미터가 `review: unknown key 'critcal' ignored (known: …)` 줄을 인쇄합니다. `docs.ste_lite` 처럼 STE-lite 모드 키의 철자가 틀리면 `docs/check_docs.mjs` 도 그 경고를 인쇄합니다. `//` 로 시작하는 주석 키는 그대로 조용합니다. 경고만 늘었고 읽는 값은 바뀌지 않습니다.

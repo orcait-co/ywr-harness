@@ -208,6 +208,13 @@ export function answerText(stage, r) {
     `prompt and the stage data, not this conversation):\n${cut(t, DATA_MAX)}`
 }
 
+// A reply that carried no usable answer: NONE or blank text, or the host's `empty-reply` (ywr-harness spec 0006 §3.7).
+export function repliedNothing(r) {
+  if (!r) return false
+  if (r.isAnswered === false) return r.reason === 'empty-reply'
+  return r.isAnswered === true && typeof r.text === 'string' && /^(?:none.?)?$/i.test(r.text.trim())
+}
+
 export function isAbsolute(p) {
   return /^(?:[A-Za-z]:[\\/]|[\\/])/.test(String(p ?? ''))
 }
@@ -475,7 +482,7 @@ async function stageWork($, st, stage, e, r, rec) {
       let raw
       try { raw = await Promise.race([call, timeout]) } finally { stop.abort() }
       const answer = answerText(stage, raw)
-      rec.check = answer ? 'answer' : raw && raw.isAnswered === true && typeof raw.text === 'string' ? 'none' : 'timeout'
+      rec.check = answer ? 'answer' : repliedNothing(raw) ? 'none' : 'timeout'
       if (answer) texts.push(answer)
     } finally { st.checking = false }
   }

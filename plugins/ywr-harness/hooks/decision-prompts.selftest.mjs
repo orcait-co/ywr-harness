@@ -221,6 +221,10 @@ eq('AN1 answerText: NONE in any case, with a period, with spaces, an empty or bl
 }
 
 // AB / NP: isAbsolute, normPath
+eq('RN1 repliedNothing: NONE, a blank text and the host empty-reply are true; a real answer, other failures and null are false',
+  [{ isAnswered: true, text: 'NONE' }, { isAnswered: true, text: ' none. ' }, { isAnswered: true, text: '' }, { isAnswered: false, reason: 'empty-reply' },
+    { isAnswered: true, text: 'Check x' }, { isAnswered: false, reason: 'api-error' }, { isAnswered: false, reason: 'aborted' }, { isAnswered: true, text: 5 }, null].map(r => M.repliedNothing(r)),
+  [true, true, true, true, false, false, false, false, false])
 eq('AB1 isAbsolute: a drive path (both slashes), a rooted path and a UNC-style start are absolute; relative, a bare drive, empty, null are not',
   ['C:\\x', 'c:/x', '/x', '\\x', '\\\\srv\\s', 'x/y', '.git/x', 'C:x', '', null, undefined].map(p => M.isAbsolute(p)),
   [true, true, true, true, true, false, false, false, false, false, false])
@@ -1029,12 +1033,14 @@ await want('LG13 a declared prompt file that cannot be read: outcome unreadable,
 // the side-check result
 await want('LG14 check answer: a real answer within the wait',
   async () => (await lineOfStage(filesOn(ALL_CHECK), { complete: answers(ANSWER) }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]), [['added', 'answer']])
-await want('LG15 check none: the model answered NONE (in any case, or with nothing)',
+await want('LG15 check none: the model answered NONE (in any case, or with nothing), or the host reported an empty reply',
   async () => {
     const out = []
     for (const t of ['NONE', 'none.', '']) out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: answers(t) }, E => toolCall(E, treeEv))).map(l => l.check))
+    const empty = async () => ({ isAnswered: false, reason: 'empty-reply', usage: { input_tokens: 9, output_tokens: 3, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
+    out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: empty }, E => toolCall(E, treeEv))).map(l => l.check))
     return out
-  }, ['none', 'none', 'none'])
+  }, ['none', 'none', 'none', 'none'])
 await want('LG16 check timeout: no answer within the wait, a call that rejects, a call that throws at once, a reply that is not answered',
   async () => {
     const out = []
@@ -1042,8 +1048,11 @@ await want('LG16 check timeout: no answer within the wait, a call that rejects, 
     out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: async () => { throw new Error('check failed') } }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
     out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: () => { throw new Error('refused at once') } }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
     out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: async () => ({ isAnswered: false, text: 'late' }) }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
+    for (const reason of ['api-error', 'aborted']) {
+      out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: async () => ({ isAnswered: false, reason }) }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
+    }
     return out
-  }, [['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout']])
+  }, [['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout']])
 await want('LG17 check busy: a stage that starts while another side check runs logs busy; the first logs its own answer after it',
   async () => {
     let answer
