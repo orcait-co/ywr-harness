@@ -1,5 +1,5 @@
 // Installs the harness statusline into the user scope, so it applies to every Claude Code session on
-// this machine. Node 22 or later, built-in modules only (ywr-harness ADR 0220).
+// this machine. Node 24.22.3 or later, built-in modules only (ywr-harness ADR 0220, ywr-harness ADR 0275).
 //
 //   node install.mjs [--claude-dir <dir>] [--dry-run]
 //

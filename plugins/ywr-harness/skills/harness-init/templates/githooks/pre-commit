@@ -78,8 +78,8 @@ fi
 STAGED=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR)
 [ -n "$STAGED" ] || exit 0
 
-# The harness scripts need Node 22 or later (ywr-harness ADR 0220). This hook does not check the
-# version. An older node runs the gates on an untested runtime, and only CI, which installs Node 22,
+# The harness scripts need Node 24.22.3 or later (ywr-harness ADR 0275). This hook does not check the
+# version. An older node runs the gates on an untested runtime, and only CI, which installs Node 24.22.3,
 # holds the floor.
 NODE=$(command -v node 2>/dev/null)
 if [ -z "$NODE" ]; then

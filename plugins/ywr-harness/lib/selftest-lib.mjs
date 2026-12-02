@@ -106,8 +106,9 @@ export function matchFailures(text, { mustMatch = [], mustNotMatch = [], noNegat
 
 // A string pattern is a regex source with the semantics of the .NET -match operand: it matches
 // case-insensitively, and a leading inline flag group such as `(?-i)` or `(?m)` sets the flags. JavaScript
-// before Node 23 has no inline flag groups, so this function reads the leading group and strips it. A flag
-// group later in the pattern stays and fails to compile, loudly. A RegExp is used as given.
+// accepts only a scoped modifier group such as `(?i:x)`, never a bare `(?i)`, so this function reads the
+// leading group and strips it. A bare flag group later in the pattern stays and fails to compile, loudly. A
+// RegExp is used as given.
 // The pattern compiles without the `u` flag, so an identity escape such as `\-` or `\'` compiles. Without
 // `(?m)`, a final `$` also matches before one final newline, as the .NET `$` does. A `$` inside an
 // alternation keeps the JavaScript meaning, so write such a pattern with `(?m)` or with `\n?$` in each branch.

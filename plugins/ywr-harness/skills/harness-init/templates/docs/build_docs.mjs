@@ -43,7 +43,7 @@
 // declaration with no importable reader fails at once. A silent fall back to the four-surface build
 // would leave the customer surface stale without a signal. The whitelist surface above is separate.
 //
-// Runtime: Node 22 or later, built-in modules only. The file stays standalone: it imports no sibling
+// Runtime: Node 24.22.3 or later, built-in modules only. The file stays standalone: it imports no sibling
 // except the declared reader, and that one only through a dynamic import() when a declaration needs it.
 // Panel modules are `.mjs` files that the builder imports the same way.
 //

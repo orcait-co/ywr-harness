@@ -5,8 +5,8 @@
 // One line, pinned under the prompt by `$.ui.status` (one per plugin; the member's own statusline is
 // untouched), with two halves:
 //
-// - the CONTEXT ZONE, from `session.measure`: the start rule of the org guide, "Session hygiene". The
-//   higher zone wins.
+// - the CONTEXT ZONE, from `session.measure`: the frozen start bands of org guide v1.26. The higher zone
+//   wins.
 // - the `--tree` FRESHNESS of the prepared close (ywr-harness ADR 0105), from `tool.call`: after a successful
 //   `--tree` run (a shell call that ENDS with it, `isTreeRun`), the distinct files under the project root
 //   that an Edit, Write or NotebookEdit changed, and the Bash and PowerShell calls the engine did not mark
@@ -20,8 +20,8 @@
 // never denies, rewrites, starts a turn or writes a file. The line carries counts and the zone only, no prompt,
 // command or file text. It runs only where the project root holds `.harness.json`.
 //
-// The thresholds are constants. The org guide, "Session hygiene" in claude/org-guide.md, is their source, and
-// a guide change to the zones changes them too (ywr-harness ADR 0138 Decision 7).
+// The thresholds are the bands and the 200k rule of org guide v1.26, kept frozen after guide v1.27 dropped
+// them, until a new ADR registers or retires this module (ywr-harness ADR 0276).
 //
 // The pure half is exported so `slice-status.selftest.mjs` drives it under plain node with a fake engine. The
 // engine imports only `register`.

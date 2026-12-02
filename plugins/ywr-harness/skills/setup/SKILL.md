@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Install the tool ywr-harness needs (node 22+) — on Windows with winget, elsewhere by printing the install commands. Use when the user types the command; the plugin's prerequisite band names it when a tool is missing.
+description: Install the tool ywr-harness needs (node 24.22.3 or later) — on Windows with winget, elsewhere by printing the install commands. Use when the user types the command; the plugin's prerequisite band names it when a tool is missing.
 disable-model-invocation: true
 ---
 
@@ -21,7 +21,7 @@ node --version
 ```
 
 A tool needs an install when the command is not found, exits non-zero (a Windows Store alias stub
-does), or reports `node` below 22. If none needs one, say so and stop.
+does), or reports `node` below 24.22.3. If none needs one, say so and stop.
 
 ## 2. Install
 
@@ -38,8 +38,8 @@ off, the prerequisite band returns at the next session; run the command again.
 Exit code `-1978335189` (`0x8A15002B`) means the package is already installed.
 
 Off Windows, install nothing. Print the commands instead: macOS `brew install node`, and
-`brew upgrade node` for an old Homebrew install; Linux, a Node 22+ LTS from nodejs.org or a version
-manager such as nvm (a distribution's `nodejs` package can be older than 22).
+`brew upgrade node` for an old Homebrew install; Linux, a Node 24.22.3+ LTS from nodejs.org or a version
+manager such as nvm (a distribution's `nodejs` package can be older than 24.22.3).
 
 ## 3. Report
 

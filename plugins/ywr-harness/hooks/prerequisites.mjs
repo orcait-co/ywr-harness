@@ -1,7 +1,7 @@
 // Hooks module (Claude Mods; ywr-harness ADR 0142): the PREREQUISITE check and its install command. `mods.mjs`,
 // the entry `hooks.json` names under `modules`, registers it.
 //
-// The plugin needs `node` 22+ on PATH (ywr-harness ADR 0116, ywr-harness ADR 0220, ywr-harness ADR 0223). A settings
+// The plugin needs `node` 24.22.3 or later on PATH (ywr-harness ADR 0116, ywr-harness ADR 0220, ywr-harness ADR 0275). A settings
 // hook cannot report its own runtime's absence, so this check is a mod. The host runs a mod in an engine
 // environment with no Node (ywr-harness fact 135), and `$.process.run` reaches the host's commands.
 //
@@ -43,21 +43,32 @@ export const WINGET_UP_TO_DATE = 0x8A15002B
 
 export const TOOLS = [
   {
-    name: 'node', argv: ['node', '--version'], min: [22, 0], winget: 'OpenJS.NodeJS.LTS',
-    other: 'macOS: `brew install node` (an old Homebrew node: `brew upgrade node`) · Linux: a 22+ LTS from nodejs.org or a version manager such as nvm (a distribution package can be older than 22)',
+    name: 'node', argv: ['node', '--version'], min: [24, 22, 3], winget: 'OpenJS.NodeJS.LTS',
+    other: 'macOS: `brew install node` (an old Homebrew node: `brew upgrade node`) · Linux: a 24.22.3+ LTS from nodejs.org or a version manager such as nvm (a distribution package can be older than 24.22.3)',
     uses: 'the ywr-harness settings hooks (session start, config change, added directory, every Agent call, every question) report a hook error, and the ywr-harness:harness-init and ywr-harness:report-issue skill scripts, the gate scripts (pre-commit, post-commit, ywr-harness:verify) and the ywr-harness statusline installer fail',
-    // An OLD node is not known to break anything: nobody tested the hooks and the skill scripts below 22.0
-    // (ywr-harness ADR 0220). So the note and the band say that, not a failure.
-    oldUses: 'nobody tested the ywr-harness hooks and skill scripts below 22.0, and ywr-harness requires 22.0 (ywr-harness ADR 0220)',
+    // An OLD node is not known to break anything: nobody tested the hooks and the skill scripts below 24.22.3
+    // (ywr-harness ADR 0275). So the note and the band say that, not a failure.
+    oldUses: 'nobody tested the ywr-harness hooks and skill scripts below 24.22.3, and ywr-harness requires 24.22.3 (ywr-harness ADR 0275)',
   },
 ]
 
-const minText = t => (t.min ? `${t.min[0]}.${t.min[1]}` : '')
+const minText = t => (t.min ? t.min.join('.') : '')
 
-// The first `major.minor` in a `--version` line: `v24.14.0`.
+// The first `major.minor.patch` in a `--version` line: `v24.22.3` gives [24, 22, 3]. A line with only
+// `major.minor` gives two numbers, and a missing patch counts as 0 in the comparison (ywr-harness ADR 0275).
 export function parseVersion(text) {
-  const m = /(\d+)\.(\d+)/.exec(String(text ?? ''))
-  return m ? [Number(m[1]), Number(m[2])] : null
+  const m = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text ?? ''))
+  if (!m) return null
+  return m[3] === undefined ? [Number(m[1]), Number(m[2])] : [Number(m[1]), Number(m[2]), Number(m[3])]
+}
+
+// True when `v` is below `min`, number by number from the major. A number that `v` lacks counts as 0.
+function isBelow(v, min) {
+  for (let i = 0; i < min.length; i++) {
+    const a = v[i] ?? 0
+    if (a !== min[i]) return a < min[i]
+  }
+  return false
 }
 
 const isNotFound = err => /ENOENT|not found/i.test(String((err && err.message) ?? err ?? ''))
@@ -70,8 +81,9 @@ export function verdictOf(tool, outcome) {
   if (!r || typeof r.exitCode !== 'number') return { state: 'unknown' }
   if (r.exitCode !== 0) return { state: 'missing' }
   const v = parseVersion(`${r.stdout ?? ''} ${r.stderr ?? ''}`)
-  const version = v ? `${v[0]}.${v[1]}` : null
-  if (tool.min && v && (v[0] < tool.min[0] || (v[0] === tool.min[0] && v[1] < tool.min[1]))) return { state: 'old', version }
+  // The shown version has at most as many numbers as the minimum, and fewer when the line has fewer.
+  const version = v ? v.slice(0, Math.max(2, tool.min ? tool.min.length : 2)).join('.') : null
+  if (tool.min && v && isBelow(v, tool.min)) return { state: 'old', version }
   return { state: 'ok', version }
 }
 

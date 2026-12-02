@@ -138,9 +138,10 @@ summary, a failure scenario and a severity.
 ```
 ## Review canon
 
-The slice-close review, `/code-review`, reads the review canon only through the import below
-(ywr-harness ADR 0215). Its invariants also bind every change you write. Its gotchas apply when you
-review. Keep the line while the canon holds this repo's review invariants.
+The slice-close review, `/code-review`, reads the review canon through the import below
+(ywr-harness ADR 0215). Without the import it reads a root `REVIEW.md` only from the commit of
+`origin/HEAD` (ywr-harness ADR 0274). Its invariants also bind every change you write. Its gotchas
+apply when you review. Keep the line while the canon holds this repo's review invariants.
 
 @<path>
 ```

@@ -16,6 +16,13 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.98.0 — 2026-12-02
+
+- 하네스의 최소 Node 버전이 22.0 에서 **24.22.3** 으로 올라갔습니다 (ywr-harness ADR 0275). 세션을 시작할 때 `node --version` 이 24.22.3 보다 낮으면 프롬프트 위의 안내 띠가 버전과 `/ywr-harness:setup` 을 알려 줍니다. Windows 에서는 `/ywr-harness:setup` 이 `winget` 으로 Node LTS 를 설치합니다. 하네스의 CI 와 클라우드 환경은 모두 Node 24.22.3 에서 돕니다.
+- **수동 조치:** 저장소에서 `/ywr-harness:update` 를 실행하세요. CI 워크플로가 하네스 스크립트용 Node 를 `22` 대신 `24.22.3` 으로 설치하게 바뀝니다. 그 전까지 저장소의 CI 는 최소 버전보다 낮은 Node 22 로 하네스를 돌립니다.
+- `/ywr-harness:slice-close` 가 `CLAUDE.md` 에 붙이는 `## Review canon` 섹션의 첫 문장을 고쳤습니다. 리뷰가 canon 을 import 로만 읽는다고 했지만, import 가 없어도 기본 브랜치의 root `REVIEW.md` 는 읽습니다 (ywr-harness ADR 0274). 이미 붙은 섹션은 바뀌지 않으며, 그대로 써도 됩니다.
+- scaffold 가 새로 놓는 `docs/prompts/review-start.md` 는 게이트 에미터의 `review canon:` 줄이 `NO HEADING` 일 때 "리뷰가 canon 없이 돌았을 수 있다"고 기록하게 합니다. 지금까지는 "canon 없이 돌았다"고 단정했고, `/ywr-harness:slice-close` 와 문구가 달랐습니다. `harness-init` 은 이미 있는 사본을 덮어쓰지 않으니, 맞추려면 그 줄을 직접 고치세요.
+
 ## v0.97.0 — 2026-12-02
 
 - Claude Code 2.1.333 부터 로컬 `/code-review` 는 기본 브랜치(`origin/HEAD` 가 가리키는 커밋)의 root `REVIEW.md` 를 스스로 읽습니다. 그래서 review canon 이 root `REVIEW.md` 이면 이제 `CLAUDE.md` 의 `@REVIEW.md` import 가 필요 없습니다. 세션 시작 훅은 그 경우 import 누락을 더 이상 알리지 않습니다 (ywr-harness ADR 0274).

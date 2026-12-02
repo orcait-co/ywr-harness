@@ -6,7 +6,7 @@
 //   docs.artifact.html a claude.ai Artifact fragment
 // The .md files are the source. Edit them, then run this file again. Never edit an output by hand.
 //
-// Usage: node docs/build.mjs   (Node 22 or later, built-in modules only)
+// Usage: node docs/build.mjs   (Node 24.22.3 or later, built-in modules only)
 //
 // Copyright (c) 2026 YWR Labs Inc. All rights reserved.
 import path from 'node:path'
