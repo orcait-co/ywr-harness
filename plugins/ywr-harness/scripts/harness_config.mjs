@@ -1502,9 +1502,12 @@ export function load(root) {
 
   if (_truthy(_get(raw, 'handoff'))) {
     // A rejected value leaves '' behind, so the flag tells the emitter that a declaration existed (ywr-harness ADR 0251).
-    const seen = warns.length
     cfg.handoff = safe_path(raw.handoff, 'handoff', warns)
-    cfg.handoff_rejected = !cfg.handoff && warns.length > seen
+    if (!cfg.handoff) {
+      // A blank value passes safe_path with no warning, yet it was declared (ywr-harness ADR 0251, ywr-harness spec 0007 §3.2).
+      if (!norm(raw.handoff)) warns.push('handoff: rejected (blank after trimming) — the close writes no resume doc')
+      cfg.handoff_rejected = true
+    }
   }
 
   const rev = _section(raw, 'review', warns)

@@ -1773,6 +1773,14 @@ else console.log(captured.includes('review tier: full — critical surface touch
   const repoH3c = newRepo('handoff-rejected', rep(CFG_H, '"handoff": "docs/handoff/"', '"handoff": "../outside/x.md"'), ['src/tool.py'])
   const rH3c = await gates(repoH3c)
   check('H3c a refused handoff declaration prints the fixed rejected line once, never none-declared and never the raw value', m(rH3c.Out, P`handoff: rejected \(unsafe path, see the handoff warning\) — the close writes no resume doc`) && (rH3c.Out.match(/^handoff: /gm) ?? []).length === 1 && nm(rH3c.Out, 'handoff: none declared') && nm(rH3c.Out, 'handoff: ../outside') && m(rH3c.Out, P`handoff: rejected \(shell metacharacter`), rH3c.Out)
+
+  // A blank value passes safe_path with no warning, yet it was declared (ywr-harness ADR 0251, ADR 0277). The reader
+  // runs in this process: H3c already proves how the emitter prints handoff_rejected.
+  const rootH3d = path.join(fx, 'handoff-blank')
+  fs.mkdirSync(rootH3d, { recursive: true })
+  fs.writeFileSync(path.join(rootH3d, '.harness.json'), '{ "handoff": "   " }', 'utf8')
+  const [cfgH3d, wH3d] = hc.load(rootH3d)
+  check('H3d a blank handoff declaration sets handoff_rejected with its own warning', cfgH3d.handoff === '' && cfgH3d.handoff_rejected === true && wH3d.some((x) => x.startsWith('handoff: rejected (blank after trimming)')), JSON.stringify(wH3d))
   })
   section('Y', [], async () => {
   // --- Y: fail-loud scope + full-tree audit (ADR 0041) ---------------------------------------------

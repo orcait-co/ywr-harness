@@ -643,3 +643,84 @@ test('DD1 the dedupe jq filter names the last step of the template, and only an 
   assert.ok(tail.includes("if: steps.emit.outputs.audit == 'all'"), 'the marker step runs without the --all condition')
   assert.ok(text.includes('echo "audit=all" >> "$GITHUB_OUTPUT"'), 'the emit step no longer writes audit=all')
 })
+
+// --- DD2: the dedupe step counts only pull_request runs and reads every page (ywr-harness ADR 0277) --------
+// The step's `run:` text runs under sh with a stub `gh` function in front of it. The stub logs each call
+// and answers like the REST API: run 222 holds the passed marker step. sh ships with Git, off PATH on Windows.
+const DEDUPE_STEP = 'Look for a green run of this workflow on the same commit'
+function findSh() {
+  const onPath = which_on_path('sh')
+  if (onPath) return onPath
+  const g = which_on_path('git')
+  let dir = g ? path.dirname(g) : ''
+  for (let n = 0; n < 3 && dir && dir !== path.dirname(dir); n++) {
+    for (const rel of ['usr\\bin\\sh.exe', 'bin\\sh.exe']) if (fs.existsSync(path.join(dir, rel))) return path.join(dir, rel)
+    dir = path.dirname(dir)
+  }
+  return ''
+}
+const extractDedupe = lazy(() => {
+  const lines = readAllLines(yml)
+  const iName = lines.findIndex((l) => new RegExp(`^\\s*-\\s+name:\\s+${escRx(DEDUPE_STEP)}\\s*$`, 'i').test(l))
+  if (iName < 0) throw new Error(`FAIL — step '${DEDUPE_STEP}' not found in ${yml}`)
+  let iRun = -1
+  for (let i = iName + 1; i < lines.length && !/^\s*-\s+name:/i.test(lines[i]); i++) if (/^\s*run:\s*\|\s*$/i.test(lines[i])) { iRun = i; break }
+  if (iRun < 0) throw new Error(`FAIL — no 'run: |' block inside step '${DEDUPE_STEP}'`)
+  const keyCol = lines[iRun].length - lines[iRun].trimStart().length
+  const body = []
+  let indent = -1
+  for (let i = iRun + 1; i < lines.length; i++) {
+    const l = lines[i]
+    if (l.trim().length === 0) { body.push(''); continue }
+    const ind = l.length - l.trimStart().length
+    if (ind <= keyCol) break
+    if (indent < 0) indent = ind
+    body.push(l.slice(indent))
+  }
+  const text = body.join('\n').trimEnd() + '\n'
+  if (!text.includes('gh api') || !text.includes('GITHUB_OUTPUT')) throw new Error('FAIL — the extracted dedupe text lacks its gh call or its output line')
+  return text
+})
+const shExe = findSh()
+const noSh = shExe ? '' : 'no sh interpreter found (PATH or Git bin)'
+const STUB = `gh() {
+  printf '%s\\n' "$*" >> "$STUB_LOG"
+  case "$*" in
+    */jobs*) case "$*" in *"/runs/$STUB_MATCH/"*) echo 1 ;; *) echo 0 ;; esac ;;
+    *) [ -z "$STUB_RUNS_FAIL" ] || return 1; printf '111\\n222\\n' ;;
+  esac
+}
+`
+async function runDedupe(name, extra) {
+  const dir = path.join(fxBase, `dd2-${name}`)
+  fs.mkdirSync(dir, { recursive: true })
+  const script = path.join(dir, 'dedupe.sh')
+  fs.writeFileSync(script, STUB + extractDedupe(), 'utf8')
+  const out = path.join(dir, 'out.txt')
+  const log = path.join(dir, 'gh.log')
+  fs.writeFileSync(out, '')
+  fs.writeFileSync(log, '')
+  const env = { ...process.env, REPO: 'o/r', SHA: 'a'.repeat(40), RUN_ID: '999', WORKFLOW_REF: 'o/r/.github/workflows/harness-gates.yml@refs/heads/main', GITHUB_OUTPUT: out, STUB_LOG: log, STUB_MATCH: '222', STUB_RUNS_FAIL: '', ...extra }
+  const x = await spawnA(shExe, [script], { cwd: dir, env })
+  return { code: x.code, out: x.stdout + x.stderr, ghlog: fs.readFileSync(log, 'utf8'), output: fs.readFileSync(out, 'utf8') }
+}
+if (noSh && process.env.CI) {
+  test('DD2 sh present', () => { assert.fail(`${noSh} on CI; a missing interpreter is not a pass`) })
+} else {
+  const ddSkip = noSh ? `${noSh} (reported, not silent) — CI runs this case` : false
+  const ddMatch = lazy(() => runDedupe('match', {}))
+  test('DD2 the run list query reads every page of pull_request runs only, in the query and in jq', { skip: ddSkip }, async () => {
+    const r = await ddMatch()
+    const first = r.ghlog.split('\n')[0]
+    assert.ok(first.startsWith('api --paginate ') && first.includes('event=pull_request') && first.includes('select(.id != 999 and .event == "pull_request")'), r.ghlog)
+  })
+  test('DD2 a matched pull_request run skips the gates with a ::notice:: line that names it', { skip: ddSkip }, async () => {
+    const r = await ddMatch()
+    assert.ok(r.code === 0 && /^::notice::dedupe: pull_request run 222 passed the full-tree audit/m.test(r.out) && /^skip=true$/m.test(r.output), `exit=${r.code} out=${r.out} output=${r.output}`)
+  })
+  test('DD2 no matching run and a failed run list read both leave skip=false and write no notice', { skip: ddSkip }, async () => {
+    const [none, fail] = await Promise.all([runDedupe('none', { STUB_MATCH: 'none' }), runDedupe('fail', { STUB_RUNS_FAIL: '1' })])
+    assert.ok(none.code === 0 && /^skip=false$/m.test(none.output) && !none.out.includes('::notice::') && none.out.includes('dedupe: no pull_request run'), `none: ${none.out} ${none.output}`)
+    assert.ok(fail.code === 0 && /^skip=false$/m.test(fail.output) && !fail.out.includes('::notice::') && fail.out.includes('the run list read failed'), `fail: ${fail.out} ${fail.output}`)
+  })
+}

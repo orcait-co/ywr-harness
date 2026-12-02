@@ -49,11 +49,13 @@ jobs:
     outputs:
       skip: ${{ steps.seen.outputs.skip }}
     steps:
-      # 같은 워크플로 파일, 같은 head SHA, 결론 success 인 다른 런 중 하나가 "Full-tree audit passed" 스텝을 success 로
-      # 마쳤으면 skip=true 다. 런의 결론만 보면 안 된다: 게이트 작업이 건너뛰어진 런도 success 로 끝나고, diff 범위만
-      # 본 PR 런은 전체 트리를 감사하지 않았다(ywr-harness ADR 0267). pull_request 런의 head_sha 는 테스트 머지 커밋이
-      # 아니라 PR head 다. 조회가 하나라도 실패하면 그 런은 세지 않는다: 중복 실행이 검사 없는 통과보다 낫다.
-      # gh 는 GitHub 호스트 러너에 기본 설치되어 있다.
+      # 같은 워크플로 파일, 같은 head SHA, 결론 success 인 다른 pull_request 런 중 하나가 "Full-tree audit passed"
+      # 스텝을 success 로 마쳤으면 skip=true 다. 런의 결론만 보면 안 된다: 게이트 작업이 건너뛰어진 런도 success 로
+      # 끝나고, diff 범위만 본 PR 런은 전체 트리를 감사하지 않았다(ywr-harness ADR 0267). pull_request 런만 센다:
+      # 그 런의 시크릿 스캔은 기본 브랜치에서 head 까지의 커밋을 읽는다. dispatch 런과 push 런의 스캔 범위는 이 push 의
+      # 커밋을 덮는다는 보장이 없다 — dispatch 런은 범위가 아예 없다(ywr-harness ADR 0277). pull_request 런의 head_sha 는
+      # 테스트 머지 커밋이 아니라 PR head 다. 런 목록은 모든 페이지를 읽는다. 조회가 하나라도 실패하면 그 런은 세지
+      # 않는다: 중복 실행이 검사 없는 통과보다 낫다. gh 는 GitHub 호스트 러너에 기본 설치되어 있다.
       - name: Look for a green run of this workflow on the same commit
         id: seen
         env:
@@ -66,20 +68,21 @@ jobs:
           wf="${WORKFLOW_REF%@*}"
           wf="${wf##*/}"
           skip=false
-          ids=$(gh api "repos/$REPO/actions/workflows/$wf/runs?head_sha=$SHA&status=success&per_page=100" --jq ".workflow_runs[] | select(.id != $RUN_ID) | .id") || ids=error
+          ids=$(gh api --paginate "repos/$REPO/actions/workflows/$wf/runs?head_sha=$SHA&status=success&event=pull_request&per_page=100" --jq ".workflow_runs[] | select(.id != $RUN_ID and .event == \"pull_request\") | .id") || ids=error
           case "$ids" in
             *[!0-9[:space:]]*) echo "dedupe: the run list read failed ($ids), so the gates run"; ids="" ;;
           esac
           for id in $ids; do
-            # 스텝 이름은 아래 gates 작업의 마지막 스텝 이름과 바이트 동일해야 한다.
+            # 스텝 이름은 아래 gates 작업의 마지막 스텝 이름과 바이트 동일해야 한다. 이 워크플로의 런은 작업이 둘이라
+            # 작업 목록은 한 페이지다(ywr-harness ADR 0277).
             n=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[].steps[]? | select(.name == "Full-tree audit passed" and .conclusion == "success")] | length') || n=error
             case "$n" in
               ''|*[!0-9]*) echo "dedupe: the job read of run $id failed ($n), so that run does not count" ;;
               0) echo "dedupe: run $id passed no full-tree audit, so that run does not count" ;;
-              *) echo "dedupe: run $id passed the full-tree audit on $SHA, so the gate job skips"; skip=true; break ;;
+              *) echo "::notice::dedupe: pull_request run $id passed the full-tree audit on $SHA, so the gate job skips"; skip=true; break ;;
             esac
           done
-          [ "$skip" = true ] || echo "dedupe: no run of $wf passed the full-tree audit on $SHA, so the gates run"
+          [ "$skip" = true ] || echo "dedupe: no pull_request run of $wf passed the full-tree audit on $SHA, so the gates run"
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
   gates:

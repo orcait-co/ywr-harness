@@ -16,6 +16,13 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.98.1 — 2026-12-02
+
+- CI 워크플로 `harness-gates.yml` 의 중복 실행 방지(`dedupe`)가 이제 같은 커밋의 **pull request 런만** 인정합니다 (ywr-harness ADR 0277). 지금까지는 수동 실행(`workflow_dispatch`) 런도 인정했는데, 그 런의 시크릿 스캔은 검사할 커밋 범위가 없습니다. 그래서 그 커밋으로 `main` 을 fast-forward 하면 push 런의 게이트와 시크릿 스캔이 건너뛰어져, 어느 CI 런도 그 커밋들을 스캔하지 않았습니다. 런 목록은 이제 모든 페이지를 읽고, 게이트를 건너뛸 때는 근거가 된 런 번호를 런 요약에 `notice` 로 남깁니다.
+- `.harness.json` 의 `handoff` 가 공백뿐이면 이제 경고를 내고, 게이트 에미터는 `handoff: none declared` 대신 `handoff: rejected` 줄을 인쇄합니다 (ywr-harness ADR 0251).
+- **수동 조치:** 저장소에서 `/ywr-harness:update` 를 실행하세요. 바뀐 `harness-gates.yml` 과 `scripts/harness/harness_config.mjs` 는 그때 저장소에 들어갑니다.
+- `.harness.json` 의 주석(`//runner` 등)에 아직 `pwsh` 가 보이면, v0.93.0 에서 없어진 runner 입니다. `harness-init` 은 이 파일을 덮어쓰지 않으니 주석을 직접 고치세요.
+
 ## v0.98.0 — 2026-12-02
 
 - 하네스의 최소 Node 버전이 22.0 에서 **24.22.3** 으로 올라갔습니다 (ywr-harness ADR 0275). 세션을 시작할 때 `node --version` 이 24.22.3 보다 낮으면 프롬프트 위의 안내 띠가 버전과 `/ywr-harness:setup` 을 알려 줍니다. Windows 에서는 `/ywr-harness:setup` 이 `winget` 으로 Node LTS 를 설치합니다. 하네스의 CI 와 클라우드 환경은 모두 Node 24.22.3 에서 돕니다.
