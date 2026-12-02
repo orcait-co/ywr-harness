@@ -78,6 +78,13 @@ textCase('T3 reference.md carries the moved detail (rebase overlap command, igno
 textCase('C1 stage 1: the range goes straight to the emitter, whose scope: FAILED is the range check (ADR 0041)', skill,
   [r`pass it to \`--range\` as given`, r`the emitter is the\s+range check \(ywr-harness ADR 0041\)`, 'scope: FAILED'],
   ['Sanity-check it first', 'git rev-parse'])
+// C1b: a missing review base gets exactly one bounded deepen fetch, never an unshallow (ADR 0281).
+textCase('C1b stage 1: a cloud close with no merge base runs one --deepen=200 fetch, once, never --unshallow (ADR 0281)', skill,
+  [r`git merge-base HEAD origin/<default>\s+# exit 1`,
+    esc('git fetch --deepen=200 origin +refs/heads/<default>:refs/remotes/origin/<default>'),
+    r`Run it once\. Never repeat it and never run \`--unshallow\``,
+    r`check the review base \(ywr-harness ADR 0281\)`],
+  ['adds no deepen step', r`(?m)^git fetch --unshallow`])
 // C2: the review is /code-review at `medium` for both review tiers (ADR 0215, ADR 0218). What can regress silently is
 // the workflow call back in the table, a level other than `medium`, a target the close never chose, a lost `--max-findings default` that lets a saved cap through, or a
 // close that reads the canon file as if the command did.

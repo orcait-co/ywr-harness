@@ -2256,6 +2256,46 @@ else console.log(captured.includes('review tier: full — critical surface touch
     g('AA3 loop: absent is null, defaults fill, a bad base, landing, flag or cap warns and takes its default', fails.length === 0, `AA3-FAIL: ${fails.join('; ')}`)
   }
   })
+  section('AA4', [], async () => {
+  // --- AA4: an unknown key warns at the top level, in docs, verify, review, retro and a group entry (spec 0007 §3.1) ---
+  {
+    const fails = []
+    const root = path.join(fx, 'unknown-keys')
+    fs.mkdirSync(root, { recursive: true })
+    const load = (decl) => {
+      fs.writeFileSync(path.join(root, '.harness.json'), JSON.stringify(decl), 'utf8')
+      return hc.load(root)
+    }
+    // 1 every known key and a //-comment key in each section stay silent
+    let [cfg, w] = load({
+      '//': 'c', docs: { '//x': 'c', index: 'docs/index.json', site_title: 't', customer: null, ste_lite: false, ste_marks: false, ste_words: {}, ste_files: [] },
+      handoff: 'H.md', decision_prompts: {}, artifacts: { readme: 'README.md', items: [] },
+      verify: { '//': 'c', runner: 'node', cwd: '', strip_prefix: '', ui_prefix: '', script_pattern: 'x', product_scope: 'y' },
+      review: { '//': 'c', canon: 'CLAUDE.md', docs_only: [], harness_layer: [], critical: [], derived: [] },
+      retro: { '//': 'c', source_scope: [], dep_manifests: [], migrations: [], ignore_file: 'x' },
+      groups: [{ '//': 'c', name: 'n', match: '^a', cwd: '', strip_prefix: '', gates: [] }],
+    })
+    if (w.length) fails.push('known keys warned: ' + JSON.stringify(w))
+    // 2 one typo in each section warns once and names the section, and the typo leaves its default
+    ;[cfg, w] = load({
+      reveiw: {}, docs: { idx: 'x' }, verify: { runer: 'x' }, review: { critcal: ['^a'] }, retro: { source: [] },
+      groups: [{ name: 'n', match: '^a', gate: [] }, { nmae: 'm', match: '^b' }],
+    })
+    for (const e of ["top level: unknown key 'reveiw' ignored", "docs: unknown key 'idx' ignored", "verify: unknown key 'runer' ignored",
+      "review: unknown key 'critcal' ignored (known: canon, docs_only, harness_layer, critical, derived)",
+      "retro: unknown key 'source' ignored", "groups[0]: unknown key 'gate' ignored", "groups[1]: unknown key 'nmae' ignored"]) {
+      if (!w.some((x) => x.startsWith(e))) fails.push('missing warning: ' + e)
+    }
+    if (w.some((x) => x.startsWith('.harness.json'))) fails.push('a key warning took the whole-file prefix')
+    if (cfg.review.critical.length) fails.push('a typo key was read: ' + JSON.stringify(cfg.review))
+    // 3 a control character in an unknown key reaches the warning escaped
+    ;[cfg, w] = load({ 'a\nb': 1 })
+    if (w.length !== 1 || w[0].includes('\n')) fails.push('control character key: ' + JSON.stringify(w))
+    ;[cfg, w] = load({ review: { derived: [{ 'a\nb': 1, source: 's/', copies: ['c/'] }] }, artifacts: { 'c\rd': 1 } })
+    if (w.length !== 2 || w.some((x) => /[\n\r]/.test(x))) fails.push('control character in a derived or artifacts key: ' + JSON.stringify(w))
+    g('AA4 unknown keys: each section and group entry names a typo once, known and //-comment keys stay silent', fails.length === 0, `AA4-FAIL: ${fails.join('; ')}`)
+  }
+  })
   section('AB', ['S'], async () => {
   // --- AB: declared-artifact source + drift check (ADR 0068) --------------------------------------
   // `source` is completeness (allowlist-clean path that EXISTS); `check` is the script-gate shape

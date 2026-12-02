@@ -16,6 +16,11 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.99.1 — 2026-12-02
+
+- `.harness.json` 의 맨 위, `docs`, `verify`, `review`, `retro`, `groups` 항목에 하네스가 모르는 키가 있으면 이제 경고를 냅니다. `loop`, `artifacts`, `review.derived` 는 전부터 경고했습니다 (ywr-harness spec 0007 §3.1). 예를 들어 `review.critcal` 처럼 철자가 틀린 키는 지금까지 아무 말 없이 무시되어 critical 목록이 비었습니다. 이제 게이트 에미터가 `review: unknown key 'critcal' ignored (known: …)` 줄을 인쇄합니다. `docs.ste_lite` 처럼 STE-lite 모드 키의 철자가 틀리면 `docs/check_docs.mjs` 도 그 경고를 인쇄합니다. `//` 로 시작하는 주석 키는 그대로 조용합니다. 경고만 늘었고 읽는 값은 바뀌지 않습니다.
+- 클라우드 세션의 `/ywr-harness:slice-close` 는 `origin/<기본 브랜치>` 를 새로 받은 뒤 리뷰 기준을 확인합니다 (ywr-harness ADR 0281). `git merge-base HEAD origin/<기본 브랜치>` 가 공통 조상을 찾지 못하면(shallow 클론에서 흔합니다), `git fetch --deepen=200 origin +refs/heads/<기본 브랜치>:refs/remotes/origin/<기본 브랜치>` 를 한 번만 실행하고 merge base 를 다시 찾습니다. 지금까지는 shallow 클론에서 `/code-review` 의 기준 diff 가 실패할 수 있다고 기록만 했습니다. 전체 unshallow 는 하지 않으며, 200 커밋 안에서도 기준을 못 찾으면 전처럼 기준을 쓸 수 없다고 기록하고 알립니다. 로컬 세션은 달라지지 않습니다.
+
 ## v0.99.0 — 2026-12-02
 
 - 새 스킬 `/ywr-harness:loop-start` 로 저장소의 클라우드 루프를 시작하고, 바꾸고, 끕니다 (ywr-harness ADR 0278, ywr-harness ADR 0280). `.harness.json` 에 `loop` 키가 있는 저장소에서 직접 입력하세요. 열린 루프 풀 리퀘스트가 있으면 먼저 확인을 받고 착지시킨 뒤, handoff 의 open item 중 루프에 맡길 항목과 순서, 실행 간격(1·2·4·12시간, 직접 쓴 cron, 끄기)을 묻고, 본인 claude.ai 계정의 트리거 `ywr-harness loop · <owner>/<repo>` 를 만들거나 고칩니다. 큐는 트리거 프롬프트에 들어가므로 요청에 커밋이 필요 없습니다. 새 트리거를 만들 때는 클라우드 환경 ID 가 필요하고, 실행 비용은 트리거 주인 계정에 청구됩니다.

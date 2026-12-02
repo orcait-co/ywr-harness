@@ -789,8 +789,9 @@ async function ste_lite(here, paths) {
   const root = hc.find_repo_root(here)
   const [cfg, warns] = hc.load(root)
   const declared = others.filter((p) => (cfg.ste_files || []).some((d) => same_path(p, resolve_path(path.join(root, d)))))
+  // A misspelled mode key is named here too, because the reader then sees that key as absent (ywr-harness spec 0007 §3.1).
   const mode_warns = picked.length || declared.length
-    ? ['docs.ste_lite', 'docs.ste_marks', 'docs.ste_words', 'docs.ste_files'] : ['docs.ste_files']
+    ? ['docs.ste_lite', 'docs.ste_marks', 'docs.ste_words', 'docs.ste_files', "docs: unknown key 'ste"] : ['docs.ste_files']
   for (const w of warns) {
     if (mode_warns.some((k) => w.startsWith(k))) out(`[ste-lite] WARN ${_ascii(w)}`)
   }

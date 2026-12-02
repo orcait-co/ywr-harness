@@ -1351,6 +1351,26 @@ export function find_repo_root(start) {
   return cur
 }
 
+// The keys each section knows, a key read by another reader included. Any other key warns (ywr-harness spec 0007 §3.1).
+export const TOP_KEYS = ['docs', 'handoff', 'loop', 'decision_prompts', 'artifacts', 'review', 'retro', 'groups', 'verify']
+export const DOCS_KEYS = ['index', 'site_title', 'customer', 'ste_lite', 'ste_marks', 'ste_words', 'ste_files']
+export const VERIFY_KEYS = ['runner', 'cwd', 'strip_prefix', 'ui_prefix', 'script_pattern', 'product_scope']
+export const REVIEW_KEYS = ['canon', 'docs_only', 'harness_layer', 'critical', 'derived']
+export const RETRO_KEYS = ['source_scope', 'dep_manifests', 'migrations', 'ignore_file']
+export const GROUP_KEYS = ['name', 'match', 'cwd', 'strip_prefix', 'gates']
+
+/**
+ * Warn once for each key of `obj` outside `known`. A key that begins with `//` is a comment.
+ * @param {Object} obj @param {string[]} known @param {string} field @param {string[]} warns
+ */
+export function unknown_keys(obj, known, field, warns) {
+  for (const key of Object.keys(obj)) {
+    if (!known.includes(key) && !key.startsWith('//')) {
+      warns.push(`${field}: unknown key '${one_line(key)}' ignored (known: ${known.join(', ')})`)
+    }
+  }
+}
+
 /**
  * One object-valued top-level section. Anything else warns and reads as empty. The type check comes
  * before any falsy fallback, so `"review": []` and `"verify": ""` warn.
@@ -1397,11 +1417,7 @@ export function loop_decl(raw, warns) {
     return null
   }
   const out = { ...LOOP_DEFAULTS }
-  for (const key of Object.keys(raw)) {
-    if (!LOOP_KEYS.includes(key) && !key.startsWith('//')) {
-      warns.push(`loop: unknown key '${one_line(key)}' ignored (known: ${LOOP_KEYS.join(', ')})`)
-    }
-  }
+  unknown_keys(raw, LOOP_KEYS, 'loop', warns)
   const base = _get(raw, 'base')
   if (base !== null) {
     // The raw string is checked: a trim or a slash fold would turn a refused value into a different name.
@@ -1512,8 +1528,11 @@ export function load(root) {
                `${_type_name(raw)} — using defaults`)
     return [cfg, warns]
   }
+  // The label is never `.harness.json`: that prefix marks a whole-file fallback to defaults (ywr-harness spec 0007 §3.1).
+  unknown_keys(raw, TOP_KEYS, 'top level', warns)
 
   const docs = _section(raw, 'docs', warns)
+  unknown_keys(docs, DOCS_KEYS, 'docs', warns)
   if (_truthy(_get(docs, 'index'))) {
     cfg.index = safe_path(docs.index, 'docs.index', warns) || DEFAULTS.index
   }
@@ -1559,6 +1578,7 @@ export function load(root) {
   }
 
   const ver = _section(raw, 'verify', warns)
+  unknown_keys(ver, VERIFY_KEYS, 'verify', warns)
   let runner = _str(_or(_get(ver, 'runner'), DEFAULTS.runner))
   if (!_has(RUNNERS, runner)) {
     warns.push(
@@ -1586,6 +1606,7 @@ export function load(root) {
   }
 
   const rev = _section(raw, 'review', warns)
+  unknown_keys(rev, REVIEW_KEYS, 'review', warns)
   if (_truthy(_get(rev, 'canon'))) {
     cfg.review_canon = safe_path(rev.canon, 'review.canon', warns) || cfg.review_canon
   }
@@ -1610,11 +1631,7 @@ export function load(root) {
         warns.push(`review.derived[${i}]: expected an object with 'source' and 'copies' — ignored`)
         return
       }
-      for (const key of Object.keys(d)) {
-        if (key !== 'source' && key !== 'copies' && !key.startsWith('//')) {
-          warns.push(`review.derived[${i}]: unknown key '${key}' ignored (known: source, copies)`)
-        }
-      }
+      unknown_keys(d, ['source', 'copies'], `review.derived[${i}]`, warns)
       const src = norm(_str(_or(_get(d, 'source'), '')))
       const rawCopies = _get(d, 'copies')
       const copies = Array.isArray(rawCopies) ? rawCopies.map((c) => norm(_str(c))) : []
@@ -1633,6 +1650,7 @@ export function load(root) {
   }
 
   const ret = _section(raw, 'retro', warns)
+  unknown_keys(ret, RETRO_KEYS, 'retro', warns)
   if (_truthy(_get(ret, 'ignore_file'))) {
     cfg.retro_ignore_file = (
       safe_path(ret.ignore_file, 'retro.ignore_file', warns) || DEFAULTS.retro_ignore_file)
@@ -1657,11 +1675,7 @@ export function load(root) {
     } else if (items !== null) {
       cfg.artifacts.malformed = "'items' must be a list of {url, title} objects"
     }
-    for (const key of Object.keys(art)) {
-      if (key !== 'readme' && key !== 'items' && !key.startsWith('//')) {
-        warns.push(`artifacts: unknown key '${key}' ignored (known: readme, items)`)
-      }
-    }
+    unknown_keys(art, ['readme', 'items'], 'artifacts', warns)
   } else if (art !== null) {
     cfg.artifacts.malformed = "expected an object with 'readme' and 'items'"
   }
@@ -1676,6 +1690,8 @@ export function load(root) {
     rawGroups = []
   }
   rawGroups.forEach((g, i) => {
+    // Checked before the shape test, so a typo such as `nmae` is named beside the "needs 'name'" warning.
+    if (_is_dict(g)) unknown_keys(g, GROUP_KEYS, `groups[${i}]`, warns)
     if (!_is_dict(g) || !_truthy(_get(g, 'name')) || !_truthy(_get(g, 'match'))) {
       warns.push(`groups[${i}]: needs 'name' and 'match' — ignored`)
       return

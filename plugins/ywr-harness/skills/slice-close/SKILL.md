@@ -33,7 +33,21 @@ git remote set-head origin <default>
 failure. The explicit refspec updates `origin/<default>`.
 The `set-head` call with a name makes no network call. A failed command is recorded with its exit code and told
 to the person, never skipped silently. A later command that needs `<default>` does not run after a failure. The
-base stays unknown, as stage 2 says. Any other value of `CLAUDE_CODE_REMOTE` runs none of this.
+base stays unknown, as stage 2 says.
+
+Still in a cloud session, when the three commands passed, check the review base (ywr-harness ADR 0281):
+
+```
+git merge-base HEAD origin/<default>                  # exit 1: no merge base, the review base is missing
+git fetch --deepen=200 origin +refs/heads/<default>:refs/remotes/origin/<default>
+```
+
+Run the fetch only when the first command exits 1. Run it once. Never repeat it and never run `--unshallow`. In a
+shallow clone the deepen also moves the shallow boundary under `HEAD`. In a complete clone it fetches nothing.
+Then run the `merge-base` command again. Exit 0: record the deepen in the close record. Exit 1: the base stays
+missing, as stage 2 says. A `merge-base` exit other than 0 or 1 is a failure. A failed fetch is a failure too,
+and no second `merge-base` runs after it: the base stays missing. Record each failure with its exit code and tell
+the person. Any other value of `CLAUDE_CODE_REMOTE` runs none of this stage-1 cloud work.
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/harness_gates.mjs"                       # working tree vs HEAD
@@ -92,10 +106,10 @@ lacks plus the uncommitted changes, new untracked files included. Before the cal
 commits with `git log --oneline origin/HEAD..HEAD`. When `origin/HEAD` does not resolve, the
 command fails: record that the commit list and the review's base are unknown. In a
 shallow clone, whose git directory holds a `shallow` file, the list can omit older commits of the branch.
-At depth 1 the branch tip shares no merge base with `origin/<default>`, so the default diff of `/code-review`
-can fail. Record that the list can be incomplete and that the review's base can be unusable, and tell the
-person. When `/code-review` then fails on the base, record the review as failed, never as passed. This skill
-adds no deepen step.
+When the branch tip shares no merge base with `origin/<default>`, the default diff of `/code-review` can fail.
+A cloud close has run its one deepen fetch of stage 1 by then. When the base is still missing, record that the
+list can be incomplete and that the review's base can be unusable, and tell the person. When `/code-review` then
+fails on the base, record the review as failed, never as passed.
 Outside a cloud session, `git remote set-head origin --auto` sets `origin/HEAD` from the remote. It fails in a
 single-branch clone. When the list holds commits
 of an earlier slice, pushed to a branch or not, those enter the review too: record that, and give
