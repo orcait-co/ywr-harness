@@ -106,20 +106,33 @@ In an interactive session the review runs as a background agent. Wait for its ta
 before you edit anything; the notification carries the findings, each with a file, a line, a
 summary, a failure scenario and a severity.
 
-**The review canon reaches the command only through `CLAUDE.md`.** The command reads `CLAUDE.md` and
-the files that it imports, never a separate canon file. Before the review, read the emitter's
+**The review canon reaches the command through `CLAUDE.md` or the root `REVIEW.md`.** The command reads
+`CLAUDE.md` and the files that it imports. It also reads the root `REVIEW.md` from the commit of
+`origin/HEAD`, never from the working tree (ywr-harness ADR 0274). Before the review, read the emitter's
 `review canon:` line:
 
+- **`(read by /code-review from origin/HEAD)`**: the canon is the root `REVIEW.md`, and the commit of
+  `origin/HEAD` holds it. Go on. When this slice edits `REVIEW.md`, record that the review read the
+  version on `origin/HEAD` and treated the edit as code under review.
+- **`NOT ON origin/HEAD`**: the root `REVIEW.md` is not on the default branch yet, and no memory file
+  imports it. Add the import as for `NOT IMPORTED` below, so the review reads the working-tree file.
+  Tell the person in the ready report. Once the file is on the default branch, the person decides
+  whether the import stays.
+- **`NO origin/HEAD`**: git does not know the default branch, so the review follows no `REVIEW.md` by
+  itself, and no memory file imports it. Add the import as for `NOT IMPORTED` below. Tell the person in
+  the ready report. The person runs `git remote set-head origin --auto` to record the default branch.
+  Do not run it yourself.
 - **`(loaded at session start)`**: the canon is a memory file, `CLAUDE.md`, `.claude/CLAUDE.md` or
   `CLAUDE.local.md`, with a `Review canon` heading outside code (ywr-harness ADR 0217). Go on.
 - **`NO HEADING`**: the memory file has no such heading. Go on, record that the review may have run
   without the canon, and tell the person in the ready report.
 - **`(imported by <file>)`**: a canon in another file reaches the review through an `@<path>` line
   outside code in that memory file. Go on.
-- **`NOT IMPORTED`**: add the import before you call the review. Append the section below to the
+- **`NOT IMPORTED`**: the canon is neither a memory file nor the root `REVIEW.md`. Add the import
+  before you call the review. For this state and the two states above, append the section below to the
   `CLAUDE.md` at the repo root, and create that file when the repo has none. Then run the emitter
-  again and confirm `(imported by CLAUDE.md)`. Do not move the canon into `CLAUDE.md` unasked: the
-  person decides that move.
+  again and confirm `(imported by CLAUDE.md)`. Do not move the canon into `CLAUDE.md` or `REVIEW.md`
+  unasked: the person decides that move.
 - **`NOT FOUND`**: record that the review ran without the canon.
 
 ```

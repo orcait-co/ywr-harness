@@ -179,10 +179,11 @@ a fix check on `ywr-harness:worker`. A leg holds at most four findings, and a fi
 surface gets its own leg. A fixed `nit` goes through the fix gates and gets no leg. A fix gets no
 re-review in its slice (ADR 0200).
 
-The command reads `CLAUDE.md` and the files that it imports (ADR 0215). A consuming repo keeps its
-review invariants in the `## Review canon` section of its `CLAUDE.md`, which `/ywr-harness:harness-init`
-seeds (ADR 0217). A repo whose canon is still a separate `REVIEW.md` imports that file from `CLAUDE.md`
-until it moves the canon. The plugin ships no review canon.
+The command reads `CLAUDE.md` and the files that it imports (ADR 0215). It also reads the root
+`REVIEW.md` from the commit of `origin/HEAD` (ADR 0274). A consuming repo keeps its review invariants in
+the `## Review canon` section of its `CLAUDE.md`, which `/ywr-harness:harness-init` seeds (ADR 0217), or
+in a root `REVIEW.md` that needs no import. An edit to `REVIEW.md` reaches the review after it lands on
+the default branch. The plugin ships no review canon.
 
 The workflow corpus gate stays for a repo's own workflows: `node scripts/workflow-gates.mjs --dir
 .claude/workflows`.

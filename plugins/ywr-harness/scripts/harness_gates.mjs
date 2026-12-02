@@ -782,8 +782,8 @@ function _expanduser(tok) {
 
 /** The first of IMPORT_FILES that imports `canon`, or '' (ywr-harness ADR 0215).
  *
- * `/code-review` reads CLAUDE.md, never a separate canon file, so a canon outside the memory files
- * reaches the slice review only through an `@<path>` import (ywr-harness ADR 0217). A token counts
+ * `/code-review` reads CLAUDE.md and the root REVIEW.md of origin/HEAD, so any other canon file
+ * reaches the slice review only through an `@<path>` import (ywr-harness ADR 0274). A token counts
  * when it starts a line or follows whitespace, after import_text removed the code. A backslash-escaped space belongs to the token. A relative token
  * resolves against the folder of the file that holds it, `~/` against the home folder, and an
  * absolute token stands as written. An ancestor CLAUDE.md above the repo root is not read.
@@ -836,6 +836,24 @@ export function canon_heading(root, canon) {
   return import_text(text).split('\n').some((line) => _CANON_HEADING.test(line))
 }
 
+/** True when `canon` names the root `REVIEW.md`, the one file `/code-review` reads by itself from the
+ * commit of `refs/remotes/origin/HEAD` (ywr-harness ADR 0274). Case-sensitive, as the git object path is.
+ * @param {string} root @param {string} canon @returns {boolean} */
+export function root_review_canon(root, canon) {
+  return path.relative(root, path.resolve(root, canon)).replaceAll('\\', '/') === 'REVIEW.md'
+}
+
+/** Where `/code-review` stands on a root `REVIEW.md` (ywr-harness ADR 0274): 'read' when the commit of
+ * `refs/remotes/origin/HEAD` holds it as a file, 'absent' when that commit does not, 'no-head' without that ref.
+ * A folder or a submodule entry named REVIEW.md is no file the review can read.
+ * @param {string} root @returns {'read'|'absent'|'no-head'} */
+export function default_branch_review(root) {
+  const kind = hc.git_result(root, ['cat-file', '-t', 'refs/remotes/origin/HEAD:REVIEW.md'])
+  if (kind.status === 0 && kind.stdout.trim() === 'blob') return 'read'
+  const head = hc.git_result(root, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/HEAD^{commit}'])
+  return head.status === 0 ? 'absent' : 'no-head'
+}
+
 /** The common trailer after the tier line: review canon, handoff, hooks, queued warnings.
  * The per-slice path and the full-tree audit path share it (ywr-harness ADR 0041), so the two never
  * disagree on what a run reports after its verdict.
@@ -843,8 +861,11 @@ export function canon_heading(root, canon) {
  * @returns {number} */
 export function emit_tail(root, cfg, warns, late) {
   const canon = cfg.review_canon
+  const rootReview = root_review_canon(root, canon) ? default_branch_review(root) : ''
   let state
-  if (!fs.existsSync(path.resolve(root, canon))) {
+  if (rootReview === 'read') {
+    state = '   (read by /code-review from origin/HEAD — ywr-harness ADR 0274)'
+  } else if (!fs.existsSync(path.resolve(root, canon))) {
     state = '   (NOT FOUND — invariants must come from somewhere; the close cannot cite a missing file)'
   } else if (memory_canon(root, canon)) {
     // A memory file loads at session start, so it needs no import. A missing heading only warns:
@@ -856,10 +877,19 @@ export function emit_tail(root, cfg, warns, late) {
   } else {
     // The importing file name is fixed text, never a repo value, so the line stays one line.
     const importer = canon_importer(root, canon)
-    state = importer
-      ? `   (imported by ${importer})`
-      : '   (NOT IMPORTED — no @<path> line for it in CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md; ' +
-        '/code-review reads the canon only through that import — ywr-harness ADR 0215, ywr-harness ADR 0217)'
+    if (importer) {
+      state = `   (imported by ${importer})`
+    } else if (rootReview === 'absent') {
+      state = '   (NOT ON origin/HEAD — /code-review reads a root REVIEW.md only from the commit of ' +
+        'refs/remotes/origin/HEAD, and no @<path> line imports this file, so the review runs without it — ywr-harness ADR 0274)'
+    } else if (rootReview === 'no-head') {
+      state = '   (NO origin/HEAD — /code-review follows no root REVIEW.md without refs/remotes/origin/HEAD, ' +
+        'and no @<path> line imports this file; `git remote set-head origin --auto` records it — ywr-harness ADR 0274)'
+    } else {
+      state = '   (NOT IMPORTED — no @<path> line for it in CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md; ' +
+        '/code-review reads a canon outside the memory files and the root REVIEW.md only through that import ' +
+        '— ywr-harness ADR 0215, ywr-harness ADR 0274)'
+    }
   }
   hc.say(`review canon: ${canon}${state}`)
   if (cfg.handoff) {
@@ -1123,6 +1153,8 @@ export async function prefetch(argv = process.argv.slice(2)) {
     }
     trailer.push(['ls-files', '--others', '--ignored', '--exclude-standard', '-z'],
       ['ls-files', '-z', '--', '.gitignore', ':(glob)**/.gitignore'])
+    // The first read of default_branch_review. Its ref check runs only when this read finds no file.
+    if (root_review_canon(root, cfg.review_canon)) trailer.push(['cat-file', '-t', 'refs/remotes/origin/HEAD:REVIEW.md'])
     const first = []
     if (!cfg.artifacts.malformed && cfg.artifacts.items.length) first.push(['remote', 'get-url', 'origin'])
     const untracked = ['ls-files', '-z', '--others', '--exclude-standard']

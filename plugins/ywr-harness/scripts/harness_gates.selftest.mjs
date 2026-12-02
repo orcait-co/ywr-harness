@@ -617,8 +617,9 @@ async function body() {
   const repoCi = newRepo('canon-import', CFG, ['api/app.py'])
   put(repoCi, 'REVIEW.md', '# invariants')
   let rCi = await gates(repoCi)
-  NOT_IMPORTED = P`review canon: REVIEW\.md\s+\(NOT IMPORTED`
-  check('I2 no CLAUDE.md: the canon line says NOT IMPORTED', m(rCi.Out, NOT_IMPORTED), rCi.Out)
+  // The fixture has no origin/HEAD, so a root REVIEW.md that no memory file imports is NO origin/HEAD (ywr-harness ADR 0274).
+  NOT_IMPORTED = P`review canon: REVIEW\.md\s+\(NO origin/HEAD`
+  check('I2 no CLAUDE.md: the canon line says NO origin/HEAD', m(rCi.Out, NOT_IMPORTED), rCi.Out)
   // Each trap below loaded nothing on host 2.1.331 (fact 250): a code span, a span over two lines, a ~~~ line
   // inside a backtick fence, and an indented code block after a blank line.
   put(repoCi, 'CLAUDE.md', L('# x', `Write ${BT}@REVIEW.md${BT} to import.`, '', `A span ${BT}starts`, `@REVIEW.md ends${BT} here.`, '',
@@ -687,7 +688,7 @@ async function body() {
   // --- I3: the canon is a section of a memory file (ywr-harness ADR 0217) --------------------------------
   // CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md load at session start, so a canon in one of them needs no import.
   // The line warns when the file has no ATX heading `Review canon` outside code. An undeclared canon is CLAUDE.md, or
-  // the root REVIEW.md when that file exists (the file that older scaffolds seeded), which then needs an import.
+  // the root REVIEW.md when that file exists, which /code-review reads only from origin/HEAD (ywr-harness ADR 0274).
   const cmCfg = rep(CFG, '"canon": "REVIEW.md"', '"canon": "CLAUDE.md"')
   const repoCm = newRepo('canon-memory', cmCfg, ['api/app.py'])
   const cmSession = P`review canon: CLAUDE\.md\s+\(loaded at session start\)`
@@ -717,10 +718,10 @@ async function body() {
   put(repoCm, '.harness.json', rep(CFG, '"canon": "REVIEW.md"', '"canon": ".claude/CLAUDE.md"'))
   rCm = await gates(repoCm)
   check('I3 .claude/CLAUDE.md as the declared canon passes as a memory file', m(rCm.Out, P`review canon: \.claude/CLAUDE\.md\s+\(loaded at session start\)`), rCm.Out)
-  // An undeclared canon: the root REVIEW.md when it exists, and then it needs an import like any other file.
+  // An undeclared canon: the root REVIEW.md when it exists. Without origin/HEAD only an import brings it to the review.
   put(repoCm, '.harness.json', CFG.replace(/"canon": "REVIEW.md",\s*/u, ''))
   rCm = await gates(repoCm)
-  check('I3 an undeclared canon beside a root REVIEW.md is REVIEW.md, NOT IMPORTED', m(rCm.Out, NOT_IMPORTED) && m(rCm.Out, 'ywr-harness ADR 0217'), rCm.Out)
+  check('I3 an undeclared canon beside a root REVIEW.md is REVIEW.md, NO origin/HEAD', m(rCm.Out, NOT_IMPORTED) && m(rCm.Out, 'ywr-harness ADR 0274'), rCm.Out)
   put(repoCm, 'CLAUDE.md', '# x\n\n@REVIEW.md\n')
   rCm = await gates(repoCm)
   check('I3 an undeclared canon that resolves to REVIEW.md passes through its import', m(rCm.Out, P`review canon: REVIEW\.md\s+\(imported by CLAUDE\.md\)`), rCm.Out)
@@ -728,6 +729,40 @@ async function body() {
   put(repoCm, 'CLAUDE.md', '## Review canon\n')
   rCm = await gates(repoCm)
   check('I3 an undeclared canon and no REVIEW.md: the default is CLAUDE.md, loaded at session start', m(rCm.Out, cmSession), rCm.Out)
+  })
+  section('I4', [], async () => {
+  // --- I4: /code-review reads a root REVIEW.md from the commit of origin/HEAD (ywr-harness ADR 0274) -----------------
+  // The canon line reads that commit, never the working tree: a local REVIEW.md edit is code under review.
+  const repoRv = newRepo('canon-review-md', CFG, ['api/app.py'])
+  put(repoRv, 'REVIEW.md', '# invariants')
+  const setHead = () => {
+    gitRun(repoRv, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+    gitRun(repoRv, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'])
+  }
+  setHead()
+  let rRv = await gates(repoRv)
+  check('I4 origin/HEAD without REVIEW.md: NOT ON origin/HEAD', m(rRv.Out, P`review canon: REVIEW\.md\s+\(NOT ON origin/HEAD`) && m(rRv.Out, 'ywr-harness ADR 0274'), rRv.Out)
+  put(repoRv, 'CLAUDE.md', '@REVIEW.md\n')
+  rRv = await gates(repoRv)
+  check('I4 origin/HEAD without REVIEW.md but an import: imported', m(rRv.Out, P`review canon: REVIEW\.md\s+\(imported by CLAUDE\.md\)`), rRv.Out)
+  fs.rmSync(path.join(repoRv, 'CLAUDE.md'), { force: true })
+  fixtureCommit(repoRv, 'review canon')
+  setHead()
+  put(repoRv, 'api/app.py', 'y')
+  rRv = await gates(repoRv)
+  const readLine = P`review canon: REVIEW\.md\s+\(read by /code-review from origin/HEAD`
+  check('I4 origin/HEAD holds REVIEW.md: read by /code-review, no import asked', m(rRv.Out, readLine) && nm(rRv.Out, 'NOT IMPORTED|NOT FOUND'), rRv.Out)
+  fs.rmSync(path.join(repoRv, 'REVIEW.md'), { force: true })
+  rRv = await gates(repoRv)
+  check('I4 a working tree without REVIEW.md still reads it from origin/HEAD', m(rRv.Out, readLine), rRv.Out)
+  // Mutation anchor: only the root REVIEW.md is read by itself; docs/REVIEW.md on origin/HEAD still needs an import.
+  put(repoRv, 'docs/REVIEW.md', '# invariants')
+  put(repoRv, '.harness.json', rep(CFG, '"canon": "REVIEW.md"', '"canon": "docs/REVIEW.md"'))
+  fixtureCommit(repoRv, 'nested canon')
+  setHead()
+  put(repoRv, 'api/app.py', 'z')
+  rRv = await gates(repoRv)
+  check('I4 a canon at docs/REVIEW.md on origin/HEAD is NOT IMPORTED', m(rRv.Out, P`review canon: docs/REVIEW\.md\s+\(NOT IMPORTED`), rRv.Out)
   })
   section('J', ['A', 'I'], async () => {
   // --- J: non-ASCII output survives a hostile console codepage ------------------------------------
@@ -2979,13 +3014,13 @@ bash '${anW}/resolve.sh'
     runPF('plain', ['--tree']), runPF('prefetch', ['--tree']),
   ])
   const gotOf = (r) => JSON.stringify(r.got)
-  check('PF1 no argument: prefetch keeps 7 reads (origin, two scope reads, two hooksPath reads, two ignore reads) and main takes all 7',
-    gotOf(plainP) === '[7,0,0]' && gotOf(plain) === '[0,0,0]', `plain ${gotOf(plain)} prefetch ${gotOf(plainP)}\n${plainP.err}`)
+  check('PF1 no argument: prefetch keeps 8 reads (origin, two scope reads, two hooksPath reads, two ignore reads, the root REVIEW.md read) and main takes all 8',
+    gotOf(plainP) === '[8,0,0]' && gotOf(plain) === '[0,0,0]', `plain ${gotOf(plain)} prefetch ${gotOf(plainP)}\n${plainP.err}`)
   check('PF1 no argument: the run reaches the artifact, hooks and trailer lines, and its stdout equals the run with no prefetch',
     plainP.out === plain.out && m(plainP.out, P`(?m)^artifact: ok — README\.md|^artifact: VIOLATION`) && m(plainP.out, P`(?m)^hooks: `) && m(plainP.out, P`(?m)^gates:`),
     `prefetch:\n${plainP.out}\nplain:\n${plain.out}`)
-  check('PF2 --range HEAD~1..HEAD: prefetch keeps 8 reads and main takes all 8, and the stdout equals the run with no prefetch',
-    gotOf(rangeP) === '[8,0,0]' && gotOf(range) === '[0,0,0]' && rangeP.out === range.out && m(rangeP.out, P`(?m)^hooks: `),
+  check('PF2 --range HEAD~1..HEAD: prefetch keeps 9 reads and main takes all 9, and the stdout equals the run with no prefetch',
+    gotOf(rangeP) === '[9,0,0]' && gotOf(range) === '[0,0,0]' && rangeP.out === range.out && m(rangeP.out, P`(?m)^hooks: `),
     `plain ${gotOf(range)} prefetch ${gotOf(rangeP)}\n${rangeP.err}\nprefetch:\n${rangeP.out}\nplain:\n${range.out}`)
   check('PF3 --tree: prefetch keeps 2 reads (HEAD and the index path) and main takes both, and the stdout equals the run with no prefetch',
     gotOf(treeP) === '[2,0,0]' && gotOf(tree) === '[0,0,0]' && treeP.out === tree.out && m(treeP.out, P`(?m)^tree: [0-9a-f]+ · HEAD [0-9a-f]+`),

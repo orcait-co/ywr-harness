@@ -9,10 +9,10 @@ The `harness_gates.mjs --tree` run is the last step before the ready report. Che
   notification carries no usage line, the report says so. Every finding has a severity and a disposition. The
   report names each fix that went to an open item, or says `none`.
 - The report quotes the verify verdict, or the `verify_map.mjs` output when the verify skill did not run.
-- Each open owner question is listed in this report. The questions are asked with
-  AskUserQuestion after the report, never as plain text in it.
+- Each open owner question is listed in this report.
 - Each residual risk and each unverified point is a `node scripts/harness/slice_note.mjs add risk` note.
 - Do not write the handoff. Do not commit. The close does both.
-- After the report, ask each open owner question with AskUserQuestion. When every question has an answer,
-  call the `ywr-harness:slice-close` skill yourself in the main session (ywr-harness ADR 0201). A subagent never calls it.
+- After the report, ask each open owner question with AskUserQuestion, never as plain text in the report.
+  When every question has an answer, call the `ywr-harness:slice-close` skill yourself in the main session
+  (ywr-harness ADR 0201). A subagent never calls it.
   The person can also type `/ywr-harness:slice-close`.

@@ -16,6 +16,17 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.97.0 — 2026-12-02
+
+- Claude Code 2.1.333 부터 로컬 `/code-review` 는 기본 브랜치(`origin/HEAD` 가 가리키는 커밋)의 root `REVIEW.md` 를 스스로 읽습니다. 그래서 review canon 이 root `REVIEW.md` 이면 이제 `CLAUDE.md` 의 `@REVIEW.md` import 가 필요 없습니다. 세션 시작 훅은 그 경우 import 누락을 더 이상 알리지 않습니다 (ywr-harness ADR 0274).
+- 게이트 에미터의 `review canon:` 줄이 root `REVIEW.md` 에 대해 세 상태를 알립니다: `read by /code-review from origin/HEAD`(기본 브랜치에 있음), `NOT ON origin/HEAD`(아직 기본 브랜치에 없음, 올라간 뒤부터 리뷰가 읽음), `NO origin/HEAD`(git 이 기본 브랜치를 모름). 뒤의 두 경우 리뷰는 스스로 `REVIEW.md` 를 읽지 않으므로, `/ywr-harness:slice-close` 가 리뷰 전에 `CLAUDE.md` 에 `@REVIEW.md` import 를 추가합니다(지금까지와 같은 동작). 기본 브랜치를 모르는 경우는 저장소에서 `git remote set-head origin --auto` 를 직접 실행하면 기록됩니다.
+- 작업 트리에서 고친 `REVIEW.md` 는 리뷰 대상 코드로 읽히고, 규칙으로는 기본 브랜치에 올라간 뒤부터 적용됩니다. `/ywr-harness:slice-close` 는 그 사실을 종료 기록에 남깁니다.
+- `/ywr-harness:harness-init` 은 예전 scaffold 가 남긴 root `REVIEW.md` 를 무조건 지우라고 안내하지 않고, 두 방법 중 하나를 고르게 안내합니다. 하나는 root `REVIEW.md` 를 canon 으로 두고 `CLAUDE.md` 의 `## Review canon` 섹션을 지우는 방법입니다(기본 브랜치를 git 이 알아야 하며, `git remote set-head origin --auto` 로 기록합니다). 다른 하나는 내용을 그 섹션으로 옮기고 `REVIEW.md` 를 지우는 방법입니다.
+
+## v0.96.2 — 2026-12-01
+
+- scaffold 가 새로 놓는 `docs/prompts/ready-report.md` 에서, 열린 owner 질문을 AskUserQuestion 으로 묻는다는 규칙이 두 줄에 겹쳐 있던 것을 한 줄로 합쳤습니다. 규칙은 그대로입니다. 이미 scaffold 된 저장소의 사본은 바뀌지 않으며, 그대로 써도 됩니다.
+
 ## v0.96.1 — 2026-12-01
 
 - 클라우드 세션에서 git 훅 연결 훅(`session-start-githooks-nudge`)이, 이 클론의 `--local` 값은 없고 다른 범위(전역 설정 등)만 `core.hooksPath=.githooks` 를 설정한 경우에도 이제 클론을 직접 연결합니다(`core.fileMode=false`, 훅 파일 실행 권한, `--local core.hooksPath=.githooks`). 조직 관리 설정의 SessionStart 훅과 같은 동작입니다. 다른 범위의 그 밖의 값은 지금처럼 바꾸지 않고 이름만 알립니다 (ywr-harness ADR 0271).

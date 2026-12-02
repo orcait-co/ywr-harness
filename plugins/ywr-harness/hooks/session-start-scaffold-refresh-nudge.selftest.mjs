@@ -618,12 +618,11 @@ test('SR30 3b drift and retired text: two banner lines in that order, the drift 
   }
 })
 
-// 3d. The review canon (ADR 0215, ADR 0217), on the same copy. The seed declares the canon `CLAUDE.md`, a memory file
-//     that the session loads at its start, so it needs no import: nothing prints, even beside a root REVIEW.md that the
-//     declaration does not name. The import cases below run on the legacy shape, a repo that an earlier scaffold seeded: a
-//     root REVIEW.md that `.harness.json` declares as the canon. A CLAUDE.md that is a folder imports nothing: the canon
-//     part and one Korean line that names the canon. The last two cases leave the canon undeclared: a root REVIEW.md then
-//     takes the default, and without it the default is CLAUDE.md.
+// 3d. The review canon (ADR 0215, ADR 0217, ADR 0274), on the same copy. The seed declares the canon `CLAUDE.md`, a
+//     memory file that the session loads at its start, so it needs no import: nothing prints. The import cases below run
+//     on a root CANON.md that `.harness.json` declares as the canon, a file that /code-review never reads by itself. A
+//     CLAUDE.md that is a folder imports nothing: the canon part and one Korean line that names the canon. A declared or
+//     undeclared root REVIEW.md needs no import, because /code-review reads it from origin/HEAD: nothing prints.
 const hjPath = J(cp, '.harness.json')
 let hjText = ''
 function setCopyCanon(canon) {
@@ -633,15 +632,16 @@ function setCopyCanon(canon) {
   else h.review.canon = canon
   write(hjPath, JSON.stringify(h, null, 2))
 }
-const canonPart = 'Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0217): '
+const canonPart = 'Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0274): '
 const canonLine = (out) => {   // the canon line in the banner and the canon part in the context
   const { j, sys, ctx } = halves(out)
-  return j !== null && /review canon `REVIEW\.md`/iu.test(sys) && ctx.includes(canonPart)
+  return j !== null && /review canon `CANON\.md`/iu.test(sys) && ctx.includes(canonPart)
 }
 let run3dFirst
 test('SR36 3d fixture: the seed declares canon CLAUDE.md and imports nothing', async () => {
   hjText = read(hjPath)
   setContent(J(cp, 'REVIEW.md'), '# Review canon\n\n1. An invariant.\n')
+  setContent(J(cp, 'CANON.md'), '# Review canon\n\n1. An invariant.\n')
   setCopyClaude('')
   run3dFirst = await run(cp)
   assert.ok(/"canon":\s*"CLAUDE\.md"/iu.test(hjText) && !/(^|\s)@\S/u.test(seedText), 'the seed no longer declares a memory-file canon or holds an @ import')
@@ -650,7 +650,7 @@ test('SR37 3d a canon in CLAUDE.md needs no import, a root REVIEW.md the declara
   assertEmptyStdout(run3dFirst)
 })
 test('SR38 3d a CLAUDE.md that is no file imports nothing: the canon part alone, one Korean line, exit 0', async () => {
-  setCopyCanon('REVIEW.md')
+  setCopyCanon('CANON.md')
   rm(cpClaude)
   mk(cpClaude)
   const r = await run(cp)
@@ -659,8 +659,8 @@ test('SR38 3d a CLAUDE.md that is no file imports nothing: the canon part alone,
   const { j, sys, ctx } = halves(r.out)
   if (j === null) canonFails.push('stdout is not valid JSON')
   else {
-    if (!/^\[hook:scaffold-refresh-nudge\] .+review canon `REVIEW\.md`.+ywr-harness ADR 0215/iu.test(sys) || sys.includes('\n')) canonFails.push(`systemMessage is not one canon line: [${sys}]`)
-    if (!sys.includes('`## Review canon`') || !sys.includes('ywr-harness ADR 0217')) canonFails.push(`systemMessage does not name the \`## Review canon\` section and ywr-harness ADR 0217: [${sys}]`)
+    if (!/^\[hook:scaffold-refresh-nudge\] .+review canon `CANON\.md`.+ywr-harness ADR 0215/iu.test(sys) || sys.includes('\n')) canonFails.push(`systemMessage is not one canon line: [${sys}]`)
+    if (!sys.includes('`## Review canon`') || !sys.includes('ywr-harness ADR 0274')) canonFails.push(`systemMessage does not name the \`## Review canon\` section and ywr-harness ADR 0274: [${sys}]`)
     if (!ctx.startsWith(canonPart) || has(ctx, ruleMark)) canonFails.push(`additionalContext is not the canon part alone: [${ctx}]`)
     if (!ctx.includes('## Review canon') || !ctx.includes('review.canon')) canonFails.push(`additionalContext does not name the section and the review.canon move: [${ctx}]`)
   }
@@ -677,35 +677,35 @@ test('SR38b cloud session: the canon line is relayed in additionalContext (SR38 
 const fence = '```'
 test('SR39 3d code in .claude/CLAUDE.md imports nothing: the canon line and part', async () => {
   mk(J(cp, '.claude'))
-  setContent(J(cp, '.claude/CLAUDE.md'), `A span \`starts\n@../REVIEW.md ends\` here.\n\n${fence}md\n~~~\n@../REVIEW.md\n${fence}\n\nCode:\n\n    @../REVIEW.md\n`)
+  setContent(J(cp, '.claude/CLAUDE.md'), `A span \`starts\n@../CANON.md ends\` here.\n\n${fence}md\n~~~\n@../CANON.md\n${fence}\n\nCode:\n\n    @../CANON.md\n`)
   const r = await run(cp)
   assert.ok(canonLine(r.out), r.out)
 })
 // A fenced block ends the paragraph before it, so an indented line right after the closing fence is code with no
 // blank line between. Mutation anchor: a closing fence that leaves the blank state alone keeps the line.
 test('SR40 3d an indented line right after a closing fence imports nothing: the canon line and part', async () => {
-  setContent(J(cp, '.claude/CLAUDE.md'), `para text\n${fence}\ncode\n${fence}\n    @../REVIEW.md\n`)
+  setContent(J(cp, '.claude/CLAUDE.md'), `para text\n${fence}\ncode\n${fence}\n    @../CANON.md\n`)
   const r = await run(cp)
   assert.ok(canonLine(r.out), r.out)
 })
 // An ATX heading, a setext underline and a thematic break at column 0 end the paragraph too (fact 256). Mutation
 // anchor: dropping any one of the three keeps its line, and the hook prints nothing.
 test('SR41 3d an indented line right after a heading, a setext underline or a thematic break imports nothing: the canon line and part', async () => {
-  setContent(J(cp, '.claude/CLAUDE.md'), '# Head\n    @../REVIEW.md\n\nSetext\n===\n    @../REVIEW.md\n\n***\n    @../REVIEW.md\n')
+  setContent(J(cp, '.claude/CLAUDE.md'), '# Head\n    @../CANON.md\n\nSetext\n===\n    @../CANON.md\n\n***\n    @../CANON.md\n')
   const r = await run(cp)
   assert.ok(canonLine(r.out), r.out)
 })
 // Inside a list item the closing fence is indented, and the next indented line is item text that the host loads
 // (fact 256). Mutation anchor: a closing fence that ends the paragraph at any indent drops the line.
 test('SR42 3d an indented line after a fence inside a list item imports: nothing prints', async () => {
-  setContent(J(cp, '.claude/CLAUDE.md'), `- item\n  ${fence}\n  x\n  ${fence}\n    @../REVIEW.md\n`)
+  setContent(J(cp, '.claude/CLAUDE.md'), `- item\n  ${fence}\n  x\n  ${fence}\n    @../CANON.md\n`)
   assertEmptyStdout(await run(cp))
 })
-test('SR43 3d CLAUDE.local.md imports @REVIEW.md: nothing prints', async () => {
+test('SR43 3d CLAUDE.local.md imports @CANON.md: nothing prints', async () => {
   // The next case proves the CLAUDE.local.md import alone, so this file must import nothing again.
   setContent(J(cp, '.claude/CLAUDE.md'), 'No import here.')
   // An import in CLAUDE.local.md counts: the session loads it.
-  setContent(J(cp, 'CLAUDE.local.md'), 'Mine: @REVIEW.md')
+  setContent(J(cp, 'CLAUDE.local.md'), 'Mine: @CANON.md')
   const r = await run(cp)
   rm(J(cp, 'CLAUDE.local.md'))
   assertEmptyStdout(r)
@@ -715,14 +715,14 @@ test('SR43 3d CLAUDE.local.md imports @REVIEW.md: nothing prints', async () => {
 test('SR43b 3d an absolute import through the 8.3 short alias: nothing prints', { skip: shortAlias(fx) === '' ? 'no 8.3 short name for the fixture root on this host' : false }, async () => {
   const cpShort = shortAlias(cp)
   assert.ok(cpShort !== '', `no short alias for ${cp}`)
-  setContent(J(cp, 'CLAUDE.local.md'), `Mine: @${cpShort.replaceAll('\\', '/')}/REVIEW.md`)
+  setContent(J(cp, 'CLAUDE.local.md'), `Mine: @${cpShort.replaceAll('\\', '/')}/CANON.md`)
   const r = await run(cp)
   rm(J(cp, 'CLAUDE.local.md'))
   assertEmptyStdout(r)
 })
-test('SR44 3d .claude/CLAUDE.md imports @../REVIEW.md: nothing prints', async () => {
-  // The import resolves against the importing file: `@../REVIEW.md` in .claude/CLAUDE.md is the root canon.
-  setContent(J(cp, '.claude/CLAUDE.md'), 'Invariants: @../REVIEW.md')
+test('SR44 3d .claude/CLAUDE.md imports @../CANON.md: nothing prints', async () => {
+  // The import resolves against the importing file: `@../CANON.md` in .claude/CLAUDE.md is the root canon.
+  setContent(J(cp, '.claude/CLAUDE.md'), 'Invariants: @../CANON.md')
   const r = await run(cp)
   rm(J(cp, '.claude'))
   assertEmptyStdout(r)
@@ -735,16 +735,22 @@ test('SR45 3d a declared canon that does not exist: nothing prints', async () =>
   setCopyClaude('')
   assertEmptyStdout(r)
 })
-test('SR46 3d an undeclared canon beside a root REVIEW.md that nothing imports: the canon line and part name REVIEW.md', async () => {
-  // No `review.canon` and a root REVIEW.md that nothing imports: the default is that file, so the canon line names it.
+test('SR45b 3d a declared root REVIEW.md that nothing imports: nothing prints', async () => {
+  // /code-review reads the root REVIEW.md from origin/HEAD, so it needs no import (ADR 0274). Mutation anchor: the
+  // same file declared as CANON.md prints the canon line (SR38).
+  setCopyCanon('REVIEW.md')
+  assertEmptyStdout(await run(cp))
+})
+test('SR46 3d an undeclared canon beside a root REVIEW.md that nothing imports: nothing prints', async () => {
+  // No `review.canon` and a root REVIEW.md: the default is that file, which /code-review reads by itself.
   setCopyCanon(null)
-  const { j, sys, ctx } = halves((await run(cp)).out)
-  assert.ok(j !== null && /review canon `REVIEW\.md`/iu.test(sys) && ctx.includes('the review canon `REVIEW.md` that .harness.json names'), JSON.stringify(j))
+  assertEmptyStdout(await run(cp))
 })
 test('SR47 3d an undeclared canon and no REVIEW.md: the default is CLAUDE.md, nothing prints', async () => {
   // No `review.canon` and no REVIEW.md: the default is CLAUDE.md, a memory file, so nothing prints.
   rm(J(cp, 'REVIEW.md'))
   const r = await run(cp)
+  rm(J(cp, 'CANON.md'))
   write(hjPath, hjText)
   assertEmptyStdout(r)
 })

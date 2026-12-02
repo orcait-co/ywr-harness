@@ -81,9 +81,10 @@
 // a member edits the file. Beyond the CLAUDE.md pair it costs up to three small file reads and no
 // process.
 //
-// Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0217): where `.harness.json` is a file and the
+// Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0274): where `.harness.json` is a file and the
 // review canon it names exists, the hook checks the canon. A canon in CLAUDE.md, .claude/CLAUDE.md
-// or CLAUDE.local.md loads at session start and passes. For a canon in any other file, one of those
+// or CLAUDE.local.md loads at session start and passes. A root REVIEW.md passes, because /code-review
+// reads it from origin/HEAD. For a canon in any other file, one of those
 // files must import it with an `@<path>` line. A missing import gives a Korean systemMessage line
 // that names the canon and the two remedies, and an English part after the retired-text part. It
 // rides the same sources and branches as the retired-text line. With no drift and no finding the hook
@@ -131,7 +132,7 @@ const READY = 'docs/prompts/ready-report.md'
 // The CLAUDE.md seed dropped its slice-rule bullets in 0.72.0 (ywr-harness ADR 0183), so its rows
 // carry 0.72.0 and the ADR that changed the rule.
 // A row names a file that the real init.mjs places. The scaffold places no REVIEW.md
-// (ywr-harness ADR 0217), but a repo whose review.canon names it still imports it into every review,
+// (ywr-harness ADR 0217), but /code-review still reads a repo's root REVIEW.md (ywr-harness ADR 0274),
 // so its rows stay. Its current text is the `## Review canon` section of the CLAUDE.md seed.
 const RETIRED_SEED = [
   { phrase: 'bounded re-review', files: CLAUDE_FILES, version: '0.72.0', adr: '0200' },
@@ -179,15 +180,15 @@ function retiredText(hits, rootShow, templatesShow) {
   return { sys, ctx }
 }
 
-// The review canon import (ywr-harness ADR 0215, ywr-harness ADR 0217). `/code-review` reads CLAUDE.md and never a separate
-// canon file, so a canon outside the memory files reaches the slice review only through an `@<path>` import, and
-// harness-init never adds one to an existing CLAUDE.md.
+// The review canon import (ywr-harness ADR 0215, ywr-harness ADR 0274). `/code-review` reads CLAUDE.md and the root
+// REVIEW.md of origin/HEAD, so any other canon file reaches the slice review only through an `@<path>` import, and
+// harness-init never adds one to an existing CLAUDE.md. The hook runs no git, so a root REVIEW.md passes here and the
+// emitter's canon line says at the close whether origin/HEAD holds it.
 // The rule is the emitter's (harness_gates.mjs canon_importer); keep the two in step. Claude Code reads an import
 // anywhere in the text but skips code spans and fenced code blocks, so the check drops both first. A token then
 // counts when it starts a line or follows whitespace. A relative token resolves against the folder of the file that
 // holds it.
-// An undeclared canon is CLAUDE.md. A root REVIEW.md, the file that older scaffolds seeded, takes its place, so that the
-// hook asks for its import instead of passing while no review reads it (ywr-harness ADR 0217). The emitter's
+// An undeclared canon is CLAUDE.md, or a root REVIEW.md where one exists (ywr-harness ADR 0217). The emitter's
 // harness_config.load has the same default.
 const CANON_DEFAULT = 'CLAUDE.md'
 const CANON_LEGACY = 'REVIEW.md'
@@ -297,13 +298,19 @@ function memoryCanon(root, canon) {
   return IMPORT_FILES.some(rel => normTarget(path.resolve(root, rel)) === want)
 }
 
+// True when `canon` names the root REVIEW.md, which /code-review reads by itself (ywr-harness ADR 0274). The rule is
+// the emitter's (harness_gates.mjs root_review_canon); keep the two in step.
+function rootReviewCanon(root, canon) {
+  return path.relative(root, path.resolve(root, canon)).replace(/\\/g, '/') === 'REVIEW.md'
+}
+
 // The two surfaces of a missing import: a Korean line for the person, an English part for the model. The import
 // line escapes each space with a backslash, the form Claude Code reads as one path.
 function canonText(canon, rootShow) {
   const c = inline(canon, 200)
   const line = `@${c.replace(/ /g, '\\ ')}`
-  const sys = `[hook:scaffold-refresh-nudge] ${rootShow}: CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md 어디에도 review canon \`${c}\`의 \`@\` import가 없습니다. slice-close 리뷰인 /code-review는 CLAUDE.md만 읽으므로, 이대로면 이 저장소의 리뷰 불변식 없이 리뷰합니다. 권장: \`${c}\`의 내용을 CLAUDE.md의 \`## Review canon\` 섹션으로 옮기고, .harness.json의 review.canon을 \`CLAUDE.md\`로 바꾼 뒤 \`${c}\`를 지우세요 (ywr-harness ADR 0217). 또는 CLAUDE.md에 \`${line}\` 줄을 추가하세요. /ywr-harness:harness-init은 기존 파일을 덮어쓰지 않습니다. 고칠 때까지 세션을 시작할 때마다 알립니다 (ywr-harness ADR 0215). 아무것도 변경되지 않았습니다; 이 훅은 제안만 합니다 (ywr-harness ADR 0033).`
-  const ctx = `Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0217): neither CLAUDE.md, .claude/CLAUDE.md nor CLAUDE.local.md imports the review canon \`${c}\` that .harness.json names. /code-review, the slice-close review, reads CLAUDE.md and never a separate canon file, so a review in this repo runs without its invariants. The recommended fix moves the content of \`${c}\` into a \`## Review canon\` section of CLAUDE.md, sets review.canon in .harness.json to \`CLAUDE.md\` and deletes \`${c}\`. The smaller fix is one \`${line}\` line in CLAUDE.md. The session that prepares a slice close adds that line before it calls /code-review, by stage 2 of /ywr-harness:slice-close. Any other session does not edit CLAUDE.md or move the canon unasked; the person decides.`
+  const sys = `[hook:scaffold-refresh-nudge] ${rootShow}: CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md 어디에도 review canon \`${c}\`의 \`@\` import가 없습니다. slice-close 리뷰인 /code-review는 CLAUDE.md와 origin/HEAD의 root REVIEW.md만 읽으므로, 이대로면 이 저장소의 리뷰 불변식 없이 리뷰합니다. 권장: \`${c}\`의 내용을 root REVIEW.md나 CLAUDE.md의 \`## Review canon\` 섹션으로 옮기고, .harness.json의 review.canon을 그 파일로 바꾼 뒤 \`${c}\`를 지우세요 (ywr-harness ADR 0274). 또는 CLAUDE.md에 \`${line}\` 줄을 추가하세요. /ywr-harness:harness-init은 기존 파일을 덮어쓰지 않습니다. 고칠 때까지 세션을 시작할 때마다 알립니다 (ywr-harness ADR 0215). 아무것도 변경되지 않았습니다; 이 훅은 제안만 합니다 (ywr-harness ADR 0033).`
+  const ctx = `Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0274): neither CLAUDE.md, .claude/CLAUDE.md nor CLAUDE.local.md imports the review canon \`${c}\` that .harness.json names. /code-review, the slice-close review, reads CLAUDE.md and the root REVIEW.md of origin/HEAD and no other canon file, so a review in this repo runs without its invariants. The recommended fix moves the content of \`${c}\` into the root REVIEW.md or a \`## Review canon\` section of CLAUDE.md, sets review.canon in .harness.json to that file and deletes \`${c}\`. The smaller fix is one \`${line}\` line in CLAUDE.md. The session that prepares a slice close adds that line before it calls /code-review, by stage 2 of /ywr-harness:slice-close. Any other session does not edit CLAUDE.md or move the canon unasked; the person decides.`
   return { sys, ctx }
 }
 
@@ -488,7 +495,7 @@ async function main(payload) {
   if (harnessJson) {
     let canon = ''
     try { canon = declaredCanon(readText(path.join(root, '.harness.json')), root) } catch { canon = '' }
-    if (canon && isFile(path.resolve(root, canon)) && !memoryCanon(root, canon)) {
+    if (canon && isFile(path.resolve(root, canon)) && !memoryCanon(root, canon) && !rootReviewCanon(root, canon)) {
       const texts = new Map(raw)
       if (!texts.has('CLAUDE.local.md')) {
         let t = ''

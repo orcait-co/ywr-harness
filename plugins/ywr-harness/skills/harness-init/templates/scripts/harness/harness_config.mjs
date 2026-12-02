@@ -1377,8 +1377,8 @@ export function load(root) {
   const warns = []
   const cfg = { ...DEFAULTS }
   // An undeclared review canon is CLAUDE.md, a memory file every session loads (ywr-harness ADR 0217).
-  // A root REVIEW.md takes its place. No session loads that file by itself, so the canon line names it
-  // and asks for its import.
+  // A root REVIEW.md takes its place, because /code-review reads that file from origin/HEAD and the
+  // canon line must say whether it is there (ywr-harness ADR 0274).
   if (_is_file(path.join(root, 'REVIEW.md'))) cfg.review_canon = 'REVIEW.md'
   cfg.groups = []
   cfg.review = { docs_only: [], harness_layer: [], critical: [], derived: [] }

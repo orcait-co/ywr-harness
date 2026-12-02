@@ -108,9 +108,13 @@ no report.
 4. **Replace the starter invariants in the `## Review canon` section of `CLAUDE.md`** with this
    repo's own review invariants (ywr-harness ADR 0217). `/code-review` reads that section, and until it
    is rewritten reviews run against the generic starters only. When the repo has a root `REVIEW.md`
-   from an older scaffold, tell the member how to move it: copy its invariants and gotchas into that
-   section, set `review.canon` in `.harness.json` to `CLAUDE.md`, and delete `REVIEW.md`. Until the
-   move, an `@REVIEW.md` line in `CLAUDE.md` keeps the review complete.
+   from an older scaffold, tell the member to keep the invariants in one of two places. One place is
+   the root `REVIEW.md`: set `review.canon` in `.harness.json` to `REVIEW.md` and delete the `## Review
+   canon` section, so that the review reads one canon. `/code-review` reads that file from the commit
+   of `origin/HEAD` with no import (ywr-harness ADR 0274). The read needs `refs/remotes/origin/HEAD`, and
+   `git remote set-head origin --auto` records it. A `REVIEW.md` edit reaches the review only after it
+   lands on the default branch. The other place is the `## Review canon` section: copy the invariants
+   and gotchas into it, set `review.canon` to `CLAUDE.md` and delete `REVIEW.md`.
 5. Rebuild and commit `index.json` + `INDEX.md` with the source change.
 6. **Read the two stage prompts** the scaffold seeded, `docs/prompts/review-start.md` and
    `docs/prompts/ready-report.md` (ywr-harness ADR 0180). The template declares both under `decision_prompts`
