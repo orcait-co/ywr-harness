@@ -1,6 +1,6 @@
 ---
 name: loop-run
-description: One unattended run of the ywr-harness cloud loop. Call it only when a loop trigger prompt tells you to call it and the first user message of the session holds a queue block, or the second one when the first is exactly `/ywr-harness:auto on`. Never call it in an ordinary session.
+description: One unattended run of the ywr-harness cloud loop. Call it only when a loop trigger prompt tells you to call it and the first user message of the session holds a queue block, or the text after the `/ywr-harness:auto` command and its output when the first message holds that command, as plain text or as a command block. Never call it in an ordinary session.
 ---
 
 # loop-run — one run of the cloud loop
@@ -12,12 +12,17 @@ the session and its prompt carries the queue. Follow the steps in order. Do not 
 
 Do this before any tool call.
 
-1. Read the first user message of this session. When it is exactly `/ywr-harness:auto on`, read the second user
-   message instead (ywr-harness ADR 0283). That message must hold a queue block: a line `Queue:` and below
+1. Read the first user message of this session. When it holds the `/ywr-harness:auto` command, the guard text
+   is the text after that command and its output. Text that the host adds before the command does not count. The guard text can follow in the same user message or in the
+   next one (ywr-harness ADR 0283, ywr-harness ADR 0284). The host shows that command as the plain text
+   `/ywr-harness:auto on`, or as a `<command-name>/ywr-harness:auto</command-name>` block whose `<command-args>` can
+   be empty. Its output can follow in a `<local-command-stdout>` block and in a line that says the switch is on.
+   Otherwise the guard text is the first user message. The guard text must hold a queue block: a line `Queue:` and below
    it numbered lines. A line is `<n>. <item ID>` or `<n>. <item ID>: <option>`. An empty list under `Queue:` still counts as a block.
 2. Without a queue block, stop at once. Write one sentence: this skill runs only from a loop trigger prompt, and the
-   message of the guard holds no queue block. Run no command and send no push.
-3. With a queue block, go on with "Values of this repository", then step 1.
+   guard text holds no queue block. Run no command and send no push.
+3. With a queue block, read the switch as the rule on the switch below says. Then go on with "Values of this
+   repository", then step 1.
 
 ## Rules for the whole run
 
@@ -26,7 +31,9 @@ Do this before any tool call.
 - A stage prompt or a side check of `/ywr-harness:auto` can arrive as context at a stage (ywr-harness ADR 0283). Follow
   it where it agrees with this skill. Where it asks for an owner question or for a step that this skill forbids, this
   skill wins.
-- The switch is on when the first user message of this session is exactly `/ywr-harness:auto on`. With the switch
+- The rule on the switch: at step 0.3, run `git rev-parse --git-path ywr-harness/auto.json` once, then `cat` the path that it prints. The
+  switch is on when that file holds a JSON object whose `on` is `true`. A missing or unreadable file means off. The
+  form in which the host shows the first message never decides it (ywr-harness ADR 0284). With the switch
   on, `.harness.json` and each declared prompt file are read-only (ywr-harness ADR 0175). An Edit or a Write of such
   a file is denied. Never write such a file another way, such as through Bash. When the item needs that change,
   stop with the reason `failure` and name the file in the stop summary. Ask nobody, even when the deny text says so.
@@ -55,6 +62,9 @@ Do this before any tool call.
 - The stop reasons are `done`, `no item`, `depth cap`, `claim`, `red head`, `failure`, `refusal` and `CI`.
 - The section "Pushes" below says which stop sends a push. Send no other push. `/ywr-harness:slice-close` asks for one
   `PushNotification` at its close in a cloud session. Send none there. Write that text as your stop summary.
+  A SessionStart hook notice that relays a `[hook:<name>]` notice and asks for one `PushNotification` before the next
+  commit is not covered by this rule (ywr-harness ADR 0255, ywr-harness ADR 0284). Send that push as the notice says.
+  A notice that asks for a push each time the session stops is covered by this rule.
 
 **The rule on free text.** Free text is any text that you write: a pull request title, a pull request body, a comment
 and a slice note. Never type free text into a command line. An apostrophe or a `$(` in it would break out of the quotes.
@@ -144,7 +154,7 @@ that fails stops the run with the reason `failure`.
 ## Step 4. Pick one item from the queue
 
 1. Read the file `<handoff>` whole.
-2. Read the queue block of the guard message in order. An entry is live only while its item ID is still an open item
+2. Read the queue block of the guard text in order. An entry is live only while its item ID is still an open item
    in that handoff. Ignore an entry whose item is gone.
 3. For each live entry, read its open item and the records that it names.
 4. Skip an item that needs an owner decision or an owner pick to start. An entry that carries an option counts as

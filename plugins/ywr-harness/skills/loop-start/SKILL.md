@@ -1,6 +1,6 @@
 ---
 name: loop-start
-description: Start, change or stop the ywr-harness cloud loop of this repository. Takes an interval or the off choice, lands the open loop pull requests, takes a queue of open handoff items, then writes the person's own loop trigger on claude.ai (create or update, never a commit). Use when the person wants the cloud loop to work through items, to change its queue or interval, or to turn it off.
+description: Start, change or stop the ywr-harness cloud loop of this repository. Takes an interval or the off choice, lands the open loop pull requests, takes a queue of open handoff items, then writes the person's own loop trigger on claude.ai (create or update, never a commit). The off choice turns the trigger off first and can then land the open stack. Use when the person wants the cloud loop to work through items, to change its queue or interval, or to turn it off.
 disable-model-invocation: true
 ---
 
@@ -69,11 +69,14 @@ skill puts in the trigger prompt. Follow the steps in order.
 
 ## Step 3. The interval
 
-The interval comes before the landing, so the off choice never waits for an open stack.
+The interval comes before the landing, so the off choice turns the trigger off before any wait for an open stack.
 
 1. Ask for the interval: 1 hour, 2 hours, 4 hours, 12 hours, off, or a 5-field cron typed as the other answer.
-2. Off with a trigger: run the action `update` with `{"enabled": false}`. Relay the answer, then end the skill.
-3. Off with no trigger: say there is nothing to turn off, and end the skill.
+2. Off with a trigger: run the action `update` with `{"enabled": false}`. Relay the answer. A refused update stops
+   the skill. Skip items 4 to 8 of this step. Go to "Step 4. Land the open stack" on the off path
+   (ywr-harness ADR 0284).
+3. Off with no trigger: say there is no trigger to turn off. Skip items 4 to 8 of this step. Go to "Step 4. Land
+   the open stack" on the off path.
 4. The minute `<M>` is the minute field of the current trigger cron when that field is one number. Otherwise take a
    random number from 5 to 55: `node -e "console.log(5 + Math.floor(Math.random() * 51))"`.
 5. The crons are `<M> * * * *`, `<M> */2 * * *`, `<M> */4 * * *` and `<M> */12 * * *`.
@@ -84,15 +87,19 @@ The interval comes before the landing, so the off choice never waits for an open
 
 ## Step 4. Land the open stack
 
+On the off path, the trigger is already off, so no new run starts on the stack while it lands. The off path ends
+after this step and never reaches the queue.
+
 1. Run `gh api "repos/<owner>/<repo>/pulls?state=open&base=<base>&sort=created&direction=asc&per_page=100"`.
 2. Keep the loop pull requests by the filter of step 1.2 of `/ywr-harness:loop-run`. Check each number and head sha.
 3. Run `git ls-remote --heads origin "refs/heads/claude/loop-run-*"`. Check each name, and drop each name that fails.
    A remaining name with no pull request in any state is a claim. Use
    `gh api "repos/<owner>/<repo>/pulls?head=<owner>:<branch>&state=all"` to tell.
-4. With no loop pull request, show each claim and go to step 5. A claim can belong to a run that is still working.
+4. With no loop pull request, show each claim. A claim can belong to a run that is still working. On the off path, say that
+   the trigger is off or that there was none, then end the skill. Otherwise go to step 5.
 5. Show each loop pull request, oldest first: number, title, head branch and the CI verdict line of its body. Ask
    whether to land the whole stack now. ywr-harness ADR 0270 decision 8 forbids a new queue over an open stack. A no
-   stops the skill.
+   stops the skill. On the off path, a no ends the skill and the trigger stays off.
 6. Run `git fetch origin +refs/heads/<base>:refs/remotes/origin/<base>` alone. Fetch each loop head branch with an
    explicit refspec, each alone.
 7. With `landing` `ff-push`, take the newest loop pull request. Each older loop head must be its ancestor: run
@@ -112,6 +119,7 @@ The interval comes before the landing, so the off choice never waits for an open
     run must stay.
 13. When `<owner>` is an organization, run `gh api orgs/<owner>/settings/billing/usage/summary` and show the Actions
     lines. A failed call is a note only.
+14. On the off path, end the skill here. Say that the trigger is off and name each landed pull request.
 
 ## Step 5. The queue
 

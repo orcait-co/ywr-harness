@@ -16,6 +16,12 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.99.4 — 2026-12-02
+
+- 클라우드 루프 실행(`/ywr-harness:loop-run`)이 `/ywr-harness:auto` 스위치 상태를 첫 메시지 글자가 아니라 스위치 파일(`git rev-parse --git-path ywr-harness/auto.json`)에서 읽습니다 (ywr-harness ADR 0284). 실측에서 트리거의 첫 메시지 `/ywr-harness:auto on` 은 모델에게 인자가 빈 명령 블록으로 보였고, 그래서 0.99.3 의 "정확히 같은 문자열" 판정은 스위치를 켠 실행을 모두 첫 단계에서 멈추게 할 수 있었습니다. 이제 첫 단계는 평문과 명령 블록 두 형태를 다 받아들이고, 큐 블록은 그대로 요구합니다.
+- 루프 실행은 오래된 스캐폴드 스탬프의 수동 조치 같은 훅 알림 push(ywr-harness ADR 0255)를 다음 commit 전에 한 번 보냅니다. 실행이 멈출 때마다 push 하라는 알림은 지금처럼 루프의 push 규칙을 따릅니다.
+- `/ywr-harness:loop-start` 에서 off 를 고르면 트리거를 먼저 끈 다음, 열린 루프 PR 스택을 보여 주고 착륙할지 묻습니다. 착륙이 끝나면 큐를 묻지 않고 끝납니다. 지금까지는 off 를 고르면 착륙 전에 끝났습니다.
+
 ## v0.99.3 — 2026-12-02
 
 - 클라우드 루프 실행에서도 `/ywr-harness:auto` 의 stage 프롬프트와 side check 가 동작합니다 (ywr-harness ADR 0283). `/ywr-harness:loop-start` 는 `.harness.json` 에 `decision_prompts` stage 가 선언된 저장소에서, 각 실행이 스위치를 켤지 묻습니다(권장: 예). 예를 고르면 트리거가 첫 메시지로 `/ywr-harness:auto on` 을 보내고, 호스트는 이를 직접 입력한 명령처럼 실행합니다. 트리거 텍스트는 루프가 고칠 수 없으므로, 사람이 입력한 명령과 같은 신뢰로 다룹니다. side check 한 번은 약 3초가 걸리고 트리거 주인 계정에 청구됩니다. 스위치가 켜진 실행은 `.harness.json` 과 선언된 프롬프트 파일을 고치지 않으며, 그 변경이 필요한 항목은 `failure` 로 멈춥니다. 앞선 루프 PR 이 이 파일들을 바꿨다면 그 실행의 stage 는 보류되고, 실행 요약이 보류된 stage 를 알립니다.
