@@ -1366,6 +1366,79 @@ export function _section(raw, key, warns) {
   return val
 }
 
+export const LOOP_LANDINGS = ['ff-push', 'merge']
+export const LOOP_KEYS = ['base', 'landing', 'docs_only_skip_ci', 'depth_cap']
+export const LOOP_DEPTH_MIN = 1
+export const LOOP_DEPTH_MAX = 10
+export const LOOP_DEFAULTS = { base: 'main', landing: 'merge', docs_only_skip_ci: false, depth_cap: 3 }
+
+/**
+ * A branch name that stays inert in argv and a printed line, and that git accepts as a ref
+ * (ywr-harness spec 0022 §4.1). The token set bars whitespace, glob and shell characters.
+ * @param {string} v @returns {boolean}
+ */
+export function branch_ok(v) {
+  return token_ok(v) && !v.startsWith('-') && !v.includes('..') && !v.includes('//') &&
+    !v.endsWith('/') && !v.endsWith('.') &&
+    !v.split('/').some((seg) => seg.startsWith('.') || seg.endsWith('.lock'))
+}
+
+/**
+ * Validate the `loop` key (ywr-harness spec 0022 §4.1). Returns null when the key is absent or not
+ * an object, and the validated object with defaults filled otherwise. A bad field warns and takes
+ * its default. The cap is an integer from 1 to 10.
+ * @param {*} raw @param {string[]} warns
+ * @returns {{base: string, landing: string, docs_only_skip_ci: boolean, depth_cap: number}|null}
+ */
+export function loop_decl(raw, warns) {
+  if (raw === null) return null
+  if (!_is_dict(raw)) {
+    warns.push(`loop: expected an object — ignored, so no loop is declared`)
+    return null
+  }
+  const out = { ...LOOP_DEFAULTS }
+  for (const key of Object.keys(raw)) {
+    if (!LOOP_KEYS.includes(key) && !key.startsWith('//')) {
+      warns.push(`loop: unknown key '${one_line(key)}' ignored (known: ${LOOP_KEYS.join(', ')})`)
+    }
+  }
+  const base = _get(raw, 'base')
+  if (base !== null) {
+    // The raw string is checked: a trim or a slash fold would turn a refused value into a different name.
+    const v = typeof base === 'string' ? base : ''
+    if (branch_ok(v)) {
+      out.base = v
+    } else {
+      warns.push(`loop.base: '${one_line(base)}' is not a safe branch name — using '${LOOP_DEFAULTS.base}'`)
+    }
+  }
+  const landing = _get(raw, 'landing')
+  if (landing !== null) {
+    if (LOOP_LANDINGS.includes(landing)) {
+      out.landing = landing
+    } else {
+      warns.push(`loop.landing: '${one_line(landing)}' is not one of ${LOOP_LANDINGS.join(', ')} — using '${LOOP_DEFAULTS.landing}'`)
+    }
+  }
+  const skip = _get(raw, 'docs_only_skip_ci')
+  if (skip !== null) {
+    if (typeof skip === 'boolean') {
+      out.docs_only_skip_ci = skip
+    } else {
+      warns.push(`loop.docs_only_skip_ci: expected true or false, got ${_type_name(skip)} — using false`)
+    }
+  }
+  const cap = _get(raw, 'depth_cap')
+  if (cap !== null) {
+    if (_is_int(cap) && cap >= LOOP_DEPTH_MIN && cap <= LOOP_DEPTH_MAX) {
+      out.depth_cap = cap
+    } else {
+      warns.push(`loop.depth_cap: '${one_line(cap)}' is not an integer from ${LOOP_DEPTH_MIN} to ${LOOP_DEPTH_MAX} — using ${LOOP_DEFAULTS.depth_cap}`)
+    }
+  }
+  return out
+}
+
 /**
  * Return `[config, warnings]`. Warnings are returned, never printed here. The caller decides where they
  * go, and a swallowed warning about a refused value would look like a good configuration. A file that
@@ -1404,6 +1477,8 @@ export function load(root) {
   // Declared STE-lite files (ywr-harness ADR 0237): repo-relative .md paths that the gate reads like a spec.
   // Display text, never a command (ywr-harness ADR 0012); a bad entry drops alone.
   cfg.ste_files = []
+  // The cloud-loop declaration (ywr-harness spec 0022 §4.1): null = no loop declared. Validated by `loop_decl`.
+  cfg.loop = null
 
   const file = path.join(root, '.harness.json')
   if (!fs.existsSync(file)) {
@@ -1590,6 +1665,8 @@ export function load(root) {
   } else if (art !== null) {
     cfg.artifacts.malformed = "expected an object with 'readme' and 'items'"
   }
+
+  cfg.loop = loop_decl(_get(raw, 'loop'), warns)
 
   let rawGroups = _get(raw, 'groups')
   if (rawGroups === null) {

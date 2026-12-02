@@ -744,7 +744,7 @@ async function main() {
       }
     }
     // The negative guard's scope (spec 0014 §4.2): its `input_match` counts only Skill calls naming a
-    // `disable-model-invocation` skill and lists those skills by hand, so a sixth disabled skill would
+    // `disable-model-invocation` skill and lists those skills by hand, so a new disabled skill would
     // fall out of the guard with every run still green. Checked by MATCHING: each disabled skill's call
     // input, bare and `<plugin name>:`-namespaced, must match, and each model-invocable skill's must
     // not. The input is shaped as the runner JSON-encodes it. This gate matches with JavaScript, as the

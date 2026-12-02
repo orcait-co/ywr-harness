@@ -16,6 +16,13 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.99.0 — 2026-12-02
+
+- 새 스킬 `/ywr-harness:loop-start` 로 저장소의 클라우드 루프를 시작하고, 바꾸고, 끕니다 (ywr-harness ADR 0278, ywr-harness ADR 0280). `.harness.json` 에 `loop` 키가 있는 저장소에서 직접 입력하세요. 열린 루프 풀 리퀘스트가 있으면 먼저 확인을 받고 착지시킨 뒤, handoff 의 open item 중 루프에 맡길 항목과 순서, 실행 간격(1·2·4·12시간, 직접 쓴 cron, 끄기)을 묻고, 본인 claude.ai 계정의 트리거 `ywr-harness loop · <owner>/<repo>` 를 만들거나 고칩니다. 큐는 트리거 프롬프트에 들어가므로 요청에 커밋이 필요 없습니다. 새 트리거를 만들 때는 클라우드 환경 ID 가 필요하고, 실행 비용은 트리거 주인 계정에 청구됩니다.
+- 플러그인이 이제 `scripts/ci-wait.mjs` 를 함께 배포합니다. 한 커밋의 GitHub Actions 런이 모두 끝날 때까지 기다린 뒤 결과를 한 줄과 종료 코드로 알려 주는 스크립트이며, `/ywr-harness:loop-start` 의 바탕이 됩니다 (ywr-harness ADR 0278). 저장소에는 복사본이 들어가지 않습니다. 실행할 때는 자기 저장소의 작업 폴더에 머문 채 플러그인 경로로 시작합니다(예: `node <플러그인 경로>/scripts/ci-wait.mjs`). 스크립트가 현재 폴더의 커밋과 저장소를 읽기 때문에, 플러그인 폴더로 이동해서 실행하면 엉뚱한 커밋을 기다립니다.
+- `.harness.json` 에 선택 키 `loop` 가 생겼습니다 (ywr-harness ADR 0279). `base`(루프 풀 리퀘스트의 대상 브랜치, 기본 `main`), `landing`(`ff-push` 또는 `merge`, 기본 `merge`), `docs_only_skip_ci`(`true` 또는 `false`, 기본 `false`), `depth_cap`(한 번에 쌓아 둘 수 있는 열린 루프 풀 리퀘스트 수, 1 이상 10 이하 정수, 기본 3)를 적을 수 있습니다. 잘못된 값은 경고를 내고 그 필드만 기본값으로 읽습니다. 키가 없으면 루프를 선언하지 않은 저장소입니다.
+- 루프 한 번의 실행 절차가 스킬 `/ywr-harness:loop-run` 으로 배포됩니다. 이 스킬은 루프 트리거의 프롬프트가 부를 때만 쓰는 스킬이라, 직접 부르지 마세요. 큐가 없는 세션에서 부르면 첫 단계에서 멈춥니다. 큐 끝의 요약 댓글은 저장소 협업자(소유자, 멤버, collaborator)가 쓴 것만 "이미 보냄"으로 셉니다 (ywr-harness ADR 0280).
+
 ## v0.98.1 — 2026-12-02
 
 - CI 워크플로 `harness-gates.yml` 의 중복 실행 방지(`dedupe`)가 이제 같은 커밋의 **pull request 런만** 인정합니다 (ywr-harness ADR 0277). 지금까지는 수동 실행(`workflow_dispatch`) 런도 인정했는데, 그 런의 시크릿 스캔은 검사할 커밋 범위가 없습니다. 그래서 그 커밋으로 `main` 을 fast-forward 하면 push 런의 게이트와 시크릿 스캔이 건너뛰어져, 어느 CI 런도 그 커밋들을 스캔하지 않았습니다. 런 목록은 이제 모든 페이지를 읽고, 게이트를 건너뛸 때는 근거가 된 런 번호를 런 요약에 `notice` 로 남깁니다.

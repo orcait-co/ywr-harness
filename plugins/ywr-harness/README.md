@@ -24,7 +24,7 @@ Claude Code.
 Plugin components resolve as `ywr-harness:<name>`. A bare name does not resolve:
 
 ```
-/ywr-harness:verify   /ywr-harness:slice-close   /ywr-harness:harness-init   /ywr-harness:report-issue   /ywr-harness:artifact-publish   /ywr-harness:setup   /ywr-harness:update   /ywr-harness:auto
+/ywr-harness:verify   /ywr-harness:slice-close   /ywr-harness:harness-init   /ywr-harness:report-issue   /ywr-harness:artifact-publish   /ywr-harness:setup   /ywr-harness:update   /ywr-harness:auto   /ywr-harness:loop-start   /ywr-harness:loop-run
 ```
 
 This is enforced — `manifest-gate.mjs` fails on a shipped instruction that names a component
@@ -367,6 +367,33 @@ It never runs the scaffold refresh itself — the byte comparison alone cannot p
 stays ambiguous), and an automatic re-run could revert a working tree deliberately newer than
 the installed plugin (ADR 0034).
 
+## Cloud loop run (skill)
+
+`/ywr-harness:loop-run` is the procedure of one unattended run of the cloud loop (ADR 0278, ADR 0279, spec 0022). A
+loop trigger prompt calls it and carries the queue of open items in the first user message. A model can call the
+skill, so its description is narrow and its first step is a guard: without a queue block in that message the skill
+stops and says so. It gets the repository values from the `loop` key of `.harness.json` through
+`harness_config.mjs`, which validates the key: `base`, `landing`, `docs_only_skip_ci` and `depth_cap` (an integer from
+1 to 10, default 3). A bad field warns and takes its default. The skill checks every branch name it uses against the
+same safe-name rule. A failing `loop.base` stops the run with the reason `failure`, and a failing branch name from
+GitHub is ignored and listed. The skill passes every title, body, comment and note through a file, never through the
+command line. The depth cap counts only open loop
+pull requests: a head branch that starts with `claude/loop-run-` in the same repository. Every other open pull request
+is ignored. The skill starts `scripts/ci-wait.mjs` by the plugin path. It sends a push only when its tool list holds
+`PushNotification`: once at the queue end, once at a blocking stop and once when it loses the claim race. Members start a
+loop with `/ywr-harness:loop-start`. They never call `/ywr-harness:loop-run` by hand.
+
+## Cloud loop start (skill)
+
+`/ywr-harness:loop-start` starts, changes or stops the cloud loop of a repository that declares the `loop` key (ADR
+0278, ADR 0280, spec 0022). Only a person types it. It lands the open loop pull requests first, after one
+confirmation: `ff-push` pushes the newest head to the base branch, `merge` merges each pull request over REST, oldest
+first, and each head passes `scripts/ci-wait.mjs` before it lands. It then shows the open items of the handoff, marks
+each item whose trigger names a loop run, and takes the queue and the interval (1, 2, 4 or 12 hours, a cron whose
+minute field is one number, or off). It writes the person's own trigger `ywr-harness loop · <owner>/<repo>` with the
+RemoteTrigger tool: the queue sits in the trigger prompt, so a request commits nothing. A new trigger needs the ID of a
+cloud environment. The runs bill the account that owns the trigger.
+
 ## Gate assets
 
 `scripts/workflow-gates.mjs` is the workflow corpus gate (parse + behavioral gate over a workflow
@@ -375,6 +402,9 @@ CI, calls it only when the plugin ships a `workflows/` directory, and the plugin
 A repo runs it on its own workflows. CI invokes `scripts/resolve-base.sh` (CI diff-range base
 resolution — since ADR 0043 vendored by the scaffold as `scripts/harness/resolve-base.sh` and
 invoked by the vendored workflow to resolve the PR base once, `MODE=blocking`).
+`scripts/ci-wait.mjs` waits for the GitHub Actions runs of one commit and ends in one verdict line and one exit code
+(ywr-harness spec 0019, ywr-harness ADR 0278). Start it by the plugin path from the repository work tree, never from the
+plugin directory: it resolves the revision and the repository in the current directory.
 `lib/selftest-lib.mjs` is the shared assertion core the selftests import, and `lib/selftest-runner.mjs`
 is the suite engine of both runners (ADR 0231) — import them, do not run them.
 

@@ -2198,6 +2198,64 @@ else console.log(captured.includes('review tier: full — critical surface touch
   const rAA2 = await gates(repoAA2)
   check('AA2 the emitter surfaces a refused customer dir as a warning and stays advisory', m(rAA2.Out, P`docs\.customer\.dir: '\.\./outside' refused`) && rAA2.Code === 0, `exit=${rAA2.Code}: ${rAA2.Out}`)
   })
+  section('AA3', [], async () => {
+  // --- AA3: the loop declaration (ywr-harness spec 0022 §4.1) — null when absent, defaults filled, every bad field warns ---
+  // The run skill reads these values through this reader, and a branch name reaches git argv, so the reader checks
+  // the raw string, refuses an unsafe name and keeps the default. A cap outside 1 to 10 keeps the default of 3.
+  {
+    const fails = []
+    const same = isDeepStrictEqual
+    const show = (v) => JSON.stringify(v)
+    const root = path.join(fx, 'loop-decl')
+    fs.mkdirSync(root, { recursive: true })
+    const load = (decl) => {
+      fs.writeFileSync(path.join(root, '.harness.json'), JSON.stringify(decl), 'utf8')
+      return hc.load(root)
+    }
+    let cfg, w
+    // 1 absent is null with no warning
+    ;[cfg, w] = load({ handoff: 'H.md' })
+    if (cfg.loop !== null || w.some((x) => x.includes('loop'))) fails.push('absent key was not null and silent: ' + show(cfg.loop) + show(w))
+    // 2 an empty object declares the loop with every default, silently
+    ;[cfg, w] = load({ loop: {} })
+    if (!same(cfg.loop, { base: 'main', landing: 'merge', docs_only_skip_ci: false, depth_cap: 3 }) || w.length) {
+      fails.push('empty object did not fill the defaults silently: ' + show(cfg.loop) + show(w))
+    }
+    // 3 a valid declaration passes whole, and a //-comment key stays silent
+    ;[cfg, w] = load({ loop: { '//': 'note', base: 'release/1.x', landing: 'ff-push', docs_only_skip_ci: true, depth_cap: 10 } })
+    if (!same(cfg.loop, { base: 'release/1.x', landing: 'ff-push', docs_only_skip_ci: true, depth_cap: 10 }) || w.length) {
+      fails.push('a valid declaration did not pass silently: ' + show(cfg.loop) + show(w))
+    }
+    ;[cfg, w] = load({ loop: { depth_cap: 1 } })
+    if (cfg.loop.depth_cap !== 1 || w.length) fails.push('depth_cap 1 was refused: ' + show(cfg.loop) + show(w))
+    // 4 every bad field warns and takes its default
+    ;[cfg, w] = load({ loop: { base: 'a b', landing: 'rebase', docs_only_skip_ci: 'yes', depth_cap: 11, extra: 1 } })
+    const joined = w.join('\n')
+    for (const e of ["loop.base: 'a b' is not a safe branch name", "loop.landing: 'rebase' is not one of ff-push, merge",
+      'loop.docs_only_skip_ci: expected true or false', "loop.depth_cap: '11' is not an integer from 1 to 10",
+      "loop: unknown key 'extra' ignored"]) {
+      if (!joined.includes(e)) fails.push('missing warning: ' + e)
+    }
+    if (!same(cfg.loop, { base: 'main', landing: 'merge', docs_only_skip_ci: false, depth_cap: 3 })) fails.push('bad fields kept a value: ' + show(cfg.loop))
+    // 5 a depth cap that is not an integer in range is refused, one value each
+    for (const bad of [0, -1, 1.5, '3', false, [3], {}]) {
+      ;[cfg, w] = load({ loop: { depth_cap: bad } })
+      if (cfg.loop.depth_cap !== 3 || !w.some((x) => x.startsWith('loop.depth_cap:'))) fails.push('depth_cap ' + show(bad) + ' was accepted: ' + show(cfg.loop) + show(w))
+    }
+    // 6 a branch name that git refuses or a shell would read is refused
+    for (const bad of ['-x', 'a..b', 'a//b', 'a/', '.hidden', 'x/.y', 'a.lock', 'x/a.lock/y', 'a.', 'a;b', 'a$b', 'a\nb', '/abs', 5, '', ' main ', 'main ', 'a' + BS + 'b']) {
+      ;[cfg, w] = load({ loop: { base: bad } })
+      if (cfg.loop.base !== 'main' || !w.some((x) => x.startsWith('loop.base:'))) fails.push('base ' + show(bad) + ' was accepted: ' + show(cfg.loop) + show(w))
+    }
+    // 7 a control character in a refused value reaches the warning escaped, never raw
+    ;[cfg, w] = load({ loop: { base: 'a\nb' } })
+    if (w.some((x) => x.includes('\n'))) fails.push('a raw newline reached a warning')
+    // 8 a non-object loop warns and declares nothing
+    ;[cfg, w] = load({ loop: 'main' })
+    if (cfg.loop !== null || !w.some((x) => x.includes('loop: expected an object'))) fails.push('a string loop was not ignored with a warning: ' + show(cfg.loop) + show(w))
+    g('AA3 loop: absent is null, defaults fill, a bad base, landing, flag or cap warns and takes its default', fails.length === 0, `AA3-FAIL: ${fails.join('; ')}`)
+  }
+  })
   section('AB', ['S'], async () => {
   // --- AB: declared-artifact source + drift check (ADR 0068) --------------------------------------
   // `source` is completeness (allowlist-clean path that EXISTS); `check` is the script-gate shape
