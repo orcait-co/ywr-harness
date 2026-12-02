@@ -1405,6 +1405,40 @@ tags: [x]
   await check('NR4 an item that is not an ADR number: --check exits 2 with REFUSED, naming the file and the value',
     rNR4d.Code === 2 && /\[check\] REFUSED/i.test(rNR4d.Out) && /0002-x\.md/i.test(rNR4d.Out) && /x7/i.test(rNR4d.Out) && rNR4d.Out.includes(getNREscaped('번호가 아닙')), rNR4d.Out)
 
+  // --- CU: the legacy --customer whitelist surface docs/customer.html ---------------------------------
+  // Only a document whose `audience` is exactly `customer` goes in, and the customer render drops the
+  // deciders and the internal cross-reference rows. CU5 is the control: the default build of the same
+  // corpus shows the decider and the path, so the absence in CU3 is the customer filter and not a missing row.
+  const cuDocs = docsTree(j(fx, 'repo-cu'))
+  const cuBuild = (...args) => nodeRun([j(cuDocs, 'build_docs.mjs'), ...args])
+  const cuPage = j(cuDocs, 'customer.html')
+  wr(j(cuDocs, 'adr/0001-shared.md'), '---\nid: "0001"\ntype: adr\ntitle: "CustomerVisibleAdr"\nstatus: accepted\naudience: customer\ndeciders: ["DeciderZed"]\nrelated_adr: ["0002"]\n---\n# 0001\nbody\n')
+  wr(j(cuDocs, 'adr/0002-internal.md'), '---\nid: "0002"\ntype: adr\ntitle: "InternalOnlyAdr"\nstatus: accepted\n---\n# 0002\nbody\n')
+  wr(j(cuDocs, 'spec/0001-shared.md'), '---\nid: "0001"\ntype: spec\ntitle: "CustomerVisibleSpec"\nstatus: active\naudience: customer\nimplements_in: ["src/secret_path.py"]\n---\n# spec 0001\n')
+  const rCU1 = cuBuild('--customer', '--version', 'v9.9')
+  const cuHtml = existsSync(cuPage) ? rd(cuPage) : ''
+  await check('CU1 --customer exits 0, writes docs/customer.html and names it',
+    rCU1.Code === 0 && cuHtml !== '' && has(rCU1.Out, 'docs/customer.html'), `exit=${rCU1.Code}: ${rCU1.Out}`)
+  await check('CU2 the page holds both audience: customer documents and not the internal one',
+    cuHtml.includes('CustomerVisibleAdr') && cuHtml.includes('CustomerVisibleSpec') && !cuHtml.includes('InternalOnlyAdr'), rCU1.Out)
+  await check('CU3 the page drops the deciders and the implementation path, and stamps the --version label',
+    !cuHtml.includes('DeciderZed') && !cuHtml.includes('secret_path') && cuHtml.includes('v9.9 · '), rCU1.Out)
+  await check('CU4 --customer writes none of the four internal surfaces',
+    ['index.json', 'INDEX.md', 'docs.html', 'docs.artifact.html'].every((f) => !existsSync(j(cuDocs, f))), readdirSync(cuDocs).join(', '))
+  const rCU5 = cuBuild()
+  const cuInternal = existsSync(j(cuDocs, 'docs.html')) ? rd(j(cuDocs, 'docs.html')) : ''
+  await check('CU5 control: the default build of the same corpus shows the decider, the implementation path and the internal document',
+    rCU5.Code === 0 && cuInternal.includes('DeciderZed') && cuInternal.includes('secret_path') && cuInternal.includes('InternalOnlyAdr'), rCU5.Out)
+  // A corpus with no customer document refuses with exit 1 and writes no file, so an empty page never goes out.
+  rm(cuPage)
+  for (const f of ['adr/0001-shared.md', 'spec/0001-shared.md']) {
+    const p = j(cuDocs, f)
+    wr(p, replaceAll(rd(p), 'audience: customer\n', ''))
+  }
+  const rCU6 = cuBuild('--customer')
+  await check('CU6 no audience: customer document: exit 1 with the named refusal, and no customer.html',
+    rCU6.Code === 1 && rCU6.Out.includes('audience: customer 문서가 없습니다') && !existsSync(cuPage), `exit=${rCU6.Code}: ${rCU6.Out}`)
+
   // --- PY1: no shipped docs or scaffold script is Python (ywr-harness ADR 0223) -------------------------
   // No `.py` ships under templates/docs or templates/scripts/harness, where a member's repo would
   // run it (ADR 0223). The control file proves that the scan sees a `.py` where one is.

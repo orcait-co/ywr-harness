@@ -1,13 +1,13 @@
 ---
 name: loop-start
-description: Start, change or stop the ywr-harness cloud loop of this repository. Takes an interval or the off choice, lands the open loop pull requests, takes a queue of open handoff items, then writes the person's own loop trigger on claude.ai (create or update, never a commit). The off choice turns the trigger off first and can then land the open stack. Use when the person wants the cloud loop to work through items, to change its queue or interval, or to turn it off.
+description: Start, change or stop the ywr-harness cloud loop of this repository. Takes the on or off choice, lands the open loop pull requests, takes a queue of open handoff items, then writes the person's own loop trigger on claude.ai (create or update, never a commit). The off choice turns the trigger off first and can then land the open stack. Use when the person wants the cloud loop to work through items, to change its queue, to start it again after a landing, or to turn it off.
 disable-model-invocation: true
 ---
 
 # loop-start — start the cloud loop of this repository
 
 This skill writes the loop trigger of the person who types it (ywr-harness ADR 0278, ywr-harness ADR 0279,
-ywr-harness ADR 0280, ywr-harness spec 0022). Each trigger run calls `/ywr-harness:loop-run` with the queue that this
+ywr-harness ADR 0280, ywr-harness ADR 0285, ywr-harness spec 0022). Each trigger run calls `/ywr-harness:loop-run` with the queue that this
 skill puts in the trigger prompt. Follow the steps in order.
 
 ## Rules for the whole skill
@@ -63,27 +63,26 @@ skill puts in the trigger prompt. Follow the steps in order.
 2. Two or more matches stop the skill. Name each match with its ID.
 3. With one match, run the action `get` on it. Keep its ID, its `environment_id` and its cron. Keep its queue block
    from the message of `job_config.ccr.events` that holds the line `Queue:`. A trigger with two messages has an empty
-   derived prompt, so never read the queue there.
+   derived prompt, so never read the queue there. From the same message, keep the base branch that the line
+   `The GitHub trigger of this loop filters on the base branch <base>.` names. A message without that line has no
+   attached base.
 4. With no match, look for any trigger whose name starts with `ywr-harness loop · `. Keep the `environment_id` of the
    first one as the offered environment.
 
-## Step 3. The interval
+## Step 3. On or off
 
-The interval comes before the landing, so the off choice turns the trigger off before any wait for an open stack.
+The choice comes before the landing, so the off choice turns the trigger off before any wait for an open stack.
 
-1. Ask for the interval: 1 hour, 2 hours, 4 hours, 12 hours, off, or a 5-field cron typed as the other answer.
+A loop trigger starts no run on a clock. A GitHub trigger starts a run when a loop pull request opens
+(ywr-harness ADR 0285). The cron `0 0 1 1 *` marks a trigger whose GitHub trigger is attached. The cron `0 0 2 1 *`
+marks a trigger that waits for it. Each cron fires once each year.
+
+1. Ask: on or off.
 2. Off with a trigger: run the action `update` with `{"enabled": false}`. Relay the answer. A refused update stops
-   the skill. Skip items 4 to 8 of this step. Go to "Step 4. Land the open stack" on the off path
-   (ywr-harness ADR 0284).
-3. Off with no trigger: say there is no trigger to turn off. Skip items 4 to 8 of this step. Go to "Step 4. Land
-   the open stack" on the off path.
-4. The minute `<M>` is the minute field of the current trigger cron when that field is one number. Otherwise take a
-   random number from 5 to 55: `node -e "console.log(5 + Math.floor(Math.random() * 51))"`.
-5. The crons are `<M> * * * *`, `<M> */2 * * *`, `<M> */4 * * *` and `<M> */12 * * *`.
-6. A typed cron needs 5 fields. Its minute field must be one number from 0 to 59. Any other minute field fires more
-   than once in 1 hour, and the skill stops.
-7. Show the cron in UTC and in local time. Get the offset with `node -e "console.log(-new Date().getTimezoneOffset() / 60)"`.
-8. Ask whether to start one run at once after the write.
+   the skill. Go to "Step 4. Land the open stack" on the off path (ywr-harness ADR 0284).
+3. Off with no trigger: say there is no trigger to turn off. Go to "Step 4. Land the open stack" on the off path.
+4. On: say that the skill starts the first run after the write. Say that each new loop pull request starts the next
+   run. Say that a full stack starts no run until the person lands it and runs this skill again.
 
 ## Step 4. Land the open stack
 
@@ -149,21 +148,42 @@ after this step and never reaches the queue.
    `{"name": <name>, "source": <its source object>}`. Send it only when the source is a `github` source, or a `git`
    source whose URL starts with `https://github.com/` and holds no `@`. Otherwise send `[]`. A local path or a URL with
    a credential never leaves the machine.
-5. With one match from step 2, run the action `update` on its ID. The body holds `cron_expression`, `enabled` true,
-   `job_config`, `enabled_plugins` and `extra_marketplaces`. Keep its `environment_id` in `job_config`.
-6. With no match, ask for the environment ID. Offer the environment of step 2.4 when one exists. The person finds an
+5. The trigger is attached when the cron of step 2.3 is exactly `0 0 1 1 *` and its attached base equals `<base>`. Any
+   other trigger needs the GitHub trigger. The action `get` shows no GitHub trigger, so these two marks are the only
+   record (ywr-harness ADR 0285).
+6. A trigger with the cron `0 0 1 1 *` and another attached base, or none, has a GitHub trigger with a stale filter.
+    Run the action `update` with `{"cron_expression": "0 0 2 1 *", "enabled": false}`. Then stop. Tell the person to
+    remove the GitHub trigger on the trigger page and to run this skill again.
+7. With one match from step 2, run the action `update` on its ID. The body holds `cron_expression`, `enabled`,
+   `job_config`, `enabled_plugins` and `extra_marketplaces`. Keep its `environment_id` in `job_config`. An attached
+   trigger gets `0 0 1 1 *` and `enabled` true. Any other trigger gets `0 0 2 1 *` and `enabled` false.
+8. With no match, ask for the environment ID. Offer the environment of step 2.4 when one exists. The person finds an
    environment ID on the cloud environments page of claude.ai.
-7. Then run the action `create` with the body below and `clear_mcp_connections: true`.
-8. A refused create or update stops the skill. Quote the error.
-9. Run the action `get` on the trigger. Check the name, `cron_expression`, `enabled`, the model `opus`, the allowed tools
-   and that `mcp_connections` is `[]`. Check that the message contents of `job_config.ccr.events` equal the messages
-   you sent, in order.
-10. A non-empty `mcp_connections` gets one `update` with `{"clear_mcp_connections": true}` and one more `get`.
-11. A failing check names the field and its value. Tell the person to fix it on the trigger page.
-12. Report the values of `enabled_plugins` and `extra_marketplaces` that `get` shows. Empty values are no stop: the
+9. Then run the action `create` with the body below, `clear_mcp_connections: true`, `0 0 2 1 *` and `enabled` false.
+10. A refused create or update stops the skill. Quote the error.
+11. A trigger that needs the GitHub trigger gets it now. After an update, first ask whether the trigger page already
+    shows a GitHub trigger. A yes stops the skill, and the trigger stays off. Tell the person to remove each GitHub
+    trigger on that page and to run this skill again. A second one would start two runs for each pull request.
+12. Run the action `create_webhook_trigger` with the webhook body below. Check that its answer shows both filter clauses.
+13. A refused call stops the skill. The trigger stays off. Quote the error. Say that the Claude GitHub App must be
+    installed on the repository.
+14. An answer without both clauses stops the skill. The trigger stays off. Tell the person to remove that GitHub
+    trigger on the trigger page, because an unfiltered one starts a run on every pull request.
+15. After the attach, run the action `update` with `{"cron_expression": "0 0 1 1 *", "enabled": true}`. A refused update
+    stops the skill. Say that the GitHub trigger is attached. Tell the person to set the cron `0 0 1 1 *` and turn the
+    trigger on at the trigger page. On a rerun instead, answer yes at step 6.11 and remove the GitHub trigger first.
+16. Run the action `get` on the trigger. Check the name, `cron_expression` `0 0 1 1 *`, `enabled` true, the model
+    `opus`, the allowed tools and that `mcp_connections` is `[]`. Check that the message contents of
+    `job_config.ccr.events` equal the messages you sent, in order.
+17. A non-empty `mcp_connections` gets one `update` with `{"clear_mcp_connections": true}` and one more `get`.
+18. A failing check names the field and its value. Tell the person to fix it on the trigger page.
+19. Report the values of `enabled_plugins` and `extra_marketplaces` that `get` shows. Empty values are no stop: the
     managed settings deliver the plugin to a run (ywr-harness ADR 0280).
-13. On a yes to step 3.8, run the action `run`.
-14. Relay the next run time and the trigger URL from the answer. Say that each run bills the account of the person.
+20. Run the action `run` when step 4 found no claim. This starts the first run of the queue. A claim can belong to a
+    run that still works, and its pull request will start the next run. With a claim, ask whether to start one run
+    now. Recommend no.
+21. Relay the trigger URL from the answer. Say that each run bills the account of the person. Say that the host sends
+    one push to the phone when each run ends.
 
 ## The trigger prompt
 
@@ -172,12 +192,14 @@ This session is one run of the ywr-harness cloud loop of <owner>/<repo>. No one 
 question. Call the skill ywr-harness:loop-run with the Skill tool and follow it exactly. It reads the queue block at
 the end of this message. If your skill list holds no ywr-harness:loop-run, run no command. Write one final message in
 <routine_summary> tags whose first sentence is "Stop reason: no plugin." Do not print environment variables.
+The GitHub trigger of this loop filters on the base branch <base>.
 
 Queue:
 1. <item ID>
 2. <item ID>: <option>
 ```
 
+The base line records the filter of the GitHub trigger for step 2.3. The run skill reads its base from `.harness.json`.
 The prompt holds no rule that forbids a push. The run skill decides each push (ywr-harness ADR 0279).
 
 ## The body
@@ -185,8 +207,8 @@ The prompt holds no rule that forbids a push. The run skill decides each push (y
 ```json
 {
   "name": "ywr-harness loop · <owner>/<repo>",
-  "cron_expression": "<cron>",
-  "enabled": true,
+  "cron_expression": "0 0 2 1 *",
+  "enabled": false,
   "enabled_plugins": ["<plugin id>"],
   "extra_marketplaces": [{ "name": "<marketplace>", "source": { "source": "git", "url": "<marketplace url>" } }],
   "job_config": {
@@ -224,3 +246,24 @@ The prompt holds no rule that forbids a push. The run skill decides each push (y
 
 The first event exists only on a yes to step 5.8 (ywr-harness ADR 0283).
 The model is the alias `opus` (ywr-harness ADR 0272 decision 24). Keep the alias. Never write a full model ID.
+The body above is the create body. An update sends the same fields with the values of step 6.7.
+
+## The webhook body
+
+```json
+{
+  "hook_type": "app",
+  "source": "github",
+  "scope_id": "github.com/<owner>/<repo>",
+  "events": ["pull_request.opened"],
+  "routine_trigger_id": "<trigger ID>",
+  "filter": {
+    "clauses": [
+      { "field": "pr.head_branch", "op": "FILTER_OP_STARTS_WITH", "values": ["claude/loop-run-"] },
+      { "field": "pr.base_branch", "op": "FILTER_OP_EQ", "values": ["<base>"] }
+    ]
+  }
+}
+```
+
+A draft pull request sends another event name, so this trigger skips it. A loop run never opens a draft.
