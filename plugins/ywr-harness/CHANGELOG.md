@@ -16,6 +16,11 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.99.3 — 2026-12-02
+
+- 클라우드 루프 실행에서도 `/ywr-harness:auto` 의 stage 프롬프트와 side check 가 동작합니다 (ywr-harness ADR 0283). `/ywr-harness:loop-start` 는 `.harness.json` 에 `decision_prompts` stage 가 선언된 저장소에서, 각 실행이 스위치를 켤지 묻습니다(권장: 예). 예를 고르면 트리거가 첫 메시지로 `/ywr-harness:auto on` 을 보내고, 호스트는 이를 직접 입력한 명령처럼 실행합니다. 트리거 텍스트는 루프가 고칠 수 없으므로, 사람이 입력한 명령과 같은 신뢰로 다룹니다. side check 한 번은 약 3초가 걸리고 트리거 주인 계정에 청구됩니다. 스위치가 켜진 실행은 `.harness.json` 과 선언된 프롬프트 파일을 고치지 않으며, 그 변경이 필요한 항목은 `failure` 로 멈춥니다. 앞선 루프 PR 이 이 파일들을 바꿨다면 그 실행의 stage 는 보류되고, 실행 요약이 보류된 stage 를 알립니다.
+- **수동 조치:** 이미 루프를 쓰는 저장소는 `/ywr-harness:loop-start` 를 다시 실행해야 트리거에 이 메시지가 들어갑니다.
+
 ## v0.99.2 — 2026-12-02
 
 - 위임 에이전트 `ywr-harness:worker` 의 설명문에서 `(Opus included)` 를 지웠습니다 (ywr-harness ADR 0282). 이 괄호는 예전에 Opus 세션이 쓰던 별도 에이전트 `worker-opus` 와 비교하는 문구였고, 그 에이전트는 v0.60.0 에서 없어졌습니다. 설명문은 이제 "every session model" 만 말합니다. `worker` 는 그대로 모든 세션 모델에서 sonnet · effort high 로 돌고, 멤버가 할 일은 없습니다.

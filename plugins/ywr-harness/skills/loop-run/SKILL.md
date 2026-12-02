@@ -1,6 +1,6 @@
 ---
 name: loop-run
-description: One unattended run of the ywr-harness cloud loop. Call it only when a loop trigger prompt tells you to call it and the first user message of the session holds a queue block. Never call it in an ordinary session.
+description: One unattended run of the ywr-harness cloud loop. Call it only when a loop trigger prompt tells you to call it and the first user message of the session holds a queue block, or the second one when the first is exactly `/ywr-harness:auto on`. Never call it in an ordinary session.
 ---
 
 # loop-run — one run of the cloud loop
@@ -12,16 +12,26 @@ the session and its prompt carries the queue. Follow the steps in order. Do not 
 
 Do this before any tool call.
 
-1. Read the first user message of this session. It must hold a queue block: a line `Queue:` and below it numbered
-   lines. A line is `<n>. <item ID>` or `<n>. <item ID>: <option>`. An empty list under `Queue:` still counts as a block.
+1. Read the first user message of this session. When it is exactly `/ywr-harness:auto on`, read the second user
+   message instead (ywr-harness ADR 0283). That message must hold a queue block: a line `Queue:` and below
+   it numbered lines. A line is `<n>. <item ID>` or `<n>. <item ID>: <option>`. An empty list under `Queue:` still counts as a block.
 2. Without a queue block, stop at once. Write one sentence: this skill runs only from a loop trigger prompt, and the
-   first user message holds no queue block. Run no command and send no push.
+   message of the guard holds no queue block. Run no command and send no push.
 3. With a queue block, go on with "Values of this repository", then step 1.
 
 ## Rules for the whole run
 
 - This run is unattended. Ask no question. Take the recommended option of each choice. Record it as the rule on free
   text below says.
+- A stage prompt or a side check of `/ywr-harness:auto` can arrive as context at a stage (ywr-harness ADR 0283). Follow
+  it where it agrees with this skill. Where it asks for an owner question or for a step that this skill forbids, this
+  skill wins.
+- The switch is on when the first user message of this session is exactly `/ywr-harness:auto on`. With the switch
+  on, `.harness.json` and each declared prompt file are read-only (ywr-harness ADR 0175). An Edit or a Write of such
+  a file is denied. Never write such a file another way, such as through Bash. When the item needs that change,
+  stop with the reason `failure` and name the file in the stop summary. Ask nobody, even when the deny text says so.
+- The baseline of the switch holds the inputs of the checkout that the session started on. When the run base of
+  step 3 changed `.harness.json` or a declared prompt file, each stage of the run is withheld (ywr-harness ADR 0283).
 - Do not print environment variables. Do not run `env`, `printenv`, `set`, `export` or a bare `declare`. To check
   one variable, name it alone and test only whether it exists.
 - Never push to the base branch or to `main`. Never run a release, the eval suite or the prompt audit. Never delete a
@@ -39,7 +49,9 @@ Do this before any tool call.
   is true.
 - Every stop writes exactly one stop summary as the final message of the run. Wrap it in `<routine_summary>` tags.
   The first sentence names the stop reason. Name the run branch and the pull request number when they exist. Name each
-  warning and each ignored name from the checks below.
+  warning and each ignored name from the checks below. When `git rev-parse --git-path ywr-harness/auto-stages.jsonl`
+  names a file that exists, name each record of it whose `outcome` is `withheld-no-baseline`, `withheld-changed` or
+  `unreadable`.
 - The stop reasons are `done`, `no item`, `depth cap`, `claim`, `red head`, `failure`, `refusal` and `CI`.
 - The section "Pushes" below says which stop sends a push. Send no other push. `/ywr-harness:slice-close` asks for one
   `PushNotification` at its close in a cloud session. Send none there. Write that text as your stop summary.
@@ -132,12 +144,13 @@ that fails stops the run with the reason `failure`.
 ## Step 4. Pick one item from the queue
 
 1. Read the file `<handoff>` whole.
-2. Read the queue of the first user message in order. An entry is live only while its item ID is still an open item
+2. Read the queue block of the guard message in order. An entry is live only while its item ID is still an open item
    in that handoff. Ignore an entry whose item is gone.
 3. For each live entry, read its open item and the records that it names.
 4. Skip an item that needs an owner decision or an owner pick to start. An entry that carries an option counts as
    decided. Follow that option.
 5. Skip an item that needs a paid run, a release, a real-path probe or a write probe.
+   With the switch on, also skip an item that needs a change to `.harness.json` or a declared prompt file.
 6. Skip an item that would change a file under `plugins/ywr-harness/skills/loop-*` or the file
    `plugins/ywr-harness/scripts/ci-wait.mjs`.
 7. Take the first live entry left. Record the pick and each skip as a note, by the rule on free text.

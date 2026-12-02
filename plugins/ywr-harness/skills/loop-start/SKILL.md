@@ -50,13 +50,20 @@ skill puts in the trigger prompt. Follow the steps in order.
    Compare owner and repository names without regard to case.
 10. Run `claude plugin list --json`. Take the `id` of the object whose `id` starts with `ywr-harness@`. Without one, the
     plugin id is unknown. Note that, and go on.
+11. Read the declared stages of `/ywr-harness:auto` with the parser of the plugin (ywr-harness ADR 0283):
+    `node --input-type=module -e "import { pathToFileURL } from 'node:url'; import { readFileSync } from 'node:fs'; const m = await import(pathToFileURL(process.argv[1]).href); const d = m.parseDecl(JSON.parse(readFileSync('.harness.json', 'utf8'))); console.log(JSON.stringify({ stages: Object.keys(d.stages), problems: d.problems }))" "${CLAUDE_PLUGIN_ROOT}/hooks/decision-prompts.mjs"`
+    Keep the list `stages`. An empty list means that no stage is declared. Show each problem line. A non-zero exit
+    or an output that is not JSON is a failed read. Tell the person the exit code and the output. The list is then
+    unknown.
 
 ## Step 2. The trigger lookup
 
 1. Run the RemoteTrigger action `list`. The loop trigger name is `ywr-harness loop · <owner>/<repo>`, with a middle
    dot (U+00B7). Match each trigger name to it without regard to case.
 2. Two or more matches stop the skill. Name each match with its ID.
-3. With one match, run the action `get` on it. Keep its ID, its `environment_id`, its cron and its queue block.
+3. With one match, run the action `get` on it. Keep its ID, its `environment_id` and its cron. Keep its queue block
+   from the message of `job_config.ccr.events` that holds the line `Queue:`. A trigger with two messages has an empty
+   derived prompt, so never read the queue there.
 4. With no match, look for any trigger whose name starts with `ywr-harness loop · `. Keep the `environment_id` of the
    first one as the offered environment.
 
@@ -118,11 +125,17 @@ The interval comes before the landing, so the off choice never waits for an open
    step 3 stops the loop.
 6. For each unmarked item in the queue, ask the person for its option in one line. The queue entry carries it.
 7. An entry option is one line of plain text. Refuse a control character or the text `Queue:`.
+8. When the list `stages` of step 1.11 is not empty, name the stages and ask whether each run turns
+   `/ywr-harness:auto` on. Recommend yes: each run then gets the stage prompts and the side checks of this repository.
+   Say that each side check bills the person's account. With an unknown list, ask too, say that the read failed and
+   recommend no. With no stage, ask nothing: the answer is no.
 
 ## Step 6. The trigger write
 
 1. Build the trigger prompt from the template below. Put the queue block at its end.
-2. Build `job_config` as the body below shows. Use a new random UUID: `node -e "console.log(crypto.randomUUID())"`.
+2. Build `job_config` as the body below shows. Use a new random UUID for each message:
+   `node -e "console.log(crypto.randomUUID())"`. On a yes to step 5.8, `events` holds two messages. The first one is
+   exactly `/ywr-harness:auto on`. The second one is the trigger prompt. On a no, `events` holds the trigger prompt alone.
 3. `enabled_plugins` holds the plugin id of step 1.10, or `[]` when it is unknown.
 4. `extra_marketplaces` holds the marketplace of that id from `claude plugin marketplace list --json`, as
    `{"name": <name>, "source": <its source object>}`. Send it only when the source is a `github` source, or a `git`
@@ -135,7 +148,8 @@ The interval comes before the landing, so the off choice never waits for an open
 7. Then run the action `create` with the body below and `clear_mcp_connections: true`.
 8. A refused create or update stops the skill. Quote the error.
 9. Run the action `get` on the trigger. Check the name, `cron_expression`, `enabled`, the model `opus`, the allowed tools
-   and that `mcp_connections` is `[]`. Check that the prompt equals the prompt you sent.
+   and that `mcp_connections` is `[]`. Check that the message contents of `job_config.ccr.events` equal the messages
+   you sent, in order.
 10. A non-empty `mcp_connections` gets one `update` with `{"clear_mcp_connections": true}` and one more `get`.
 11. A failing check names the field and its value. Tell the person to fix it on the trigger page.
 12. Report the values of `enabled_plugins` and `extra_marketplaces` that `get` shows. Empty values are no stop: the
@@ -182,6 +196,15 @@ The prompt holds no rule that forbids a push. The run skill decides each push (y
             "uuid": "<new UUID>",
             "session_id": "",
             "parent_tool_use_id": null,
+            "message": { "role": "user", "content": "/ywr-harness:auto on" }
+          }
+        },
+        {
+          "data": {
+            "type": "user",
+            "uuid": "<new UUID>",
+            "session_id": "",
+            "parent_tool_use_id": null,
             "message": { "role": "user", "content": "<the trigger prompt>" }
           }
         }
@@ -191,4 +214,5 @@ The prompt holds no rule that forbids a push. The run skill decides each push (y
 }
 ```
 
+The first event exists only on a yes to step 5.8 (ywr-harness ADR 0283).
 The model is the alias `opus` (ywr-harness ADR 0272 decision 24). Keep the alias. Never write a full model ID.
