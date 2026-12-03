@@ -110,7 +110,7 @@ jobs:
       # Node(예: 18)로 PATH 를 바꿀 수 있다. 그래서 이 node 의 절대 경로를 HARNESS_NODE 에 남기고, 모든 하네스
       # 스텝은 PATH 의 node 가 아니라 "$HARNESS_NODE" 로 실행한다(ywr-harness ADR 0223).
       - name: Setup Node for the harness scripts
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.3"
           package-manager-cache: false
@@ -538,7 +538,7 @@ jobs:
       # EBADENGINE 이 다시 난다. true 면 범위 안의 최신판을 확인하고, 캐시가 낡았으면 내려받는다.
       - name: Setup Node (the version the npx gate directories declare)
         if: steps.node.outputs.file != ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ${{ steps.node.outputs.file }}
           check-latest: true
