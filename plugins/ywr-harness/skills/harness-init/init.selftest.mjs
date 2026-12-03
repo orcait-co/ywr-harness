@@ -23,7 +23,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, runNode, toRx, innerJobs, shortAlias } from '../../lib/selftest-lib.mjs'
 import { git_result, git_absent, which_on_path } from '../../scripts/harness_git.mjs'
 
@@ -344,6 +344,8 @@ const EXPECT = [
   'scripts/harness/slice_note.mjs',
   // Stage prompts of the /ywr-harness:auto switch, declared by the template (ADR 0180).
   'docs/prompts/review-start.md', 'docs/prompts/ready-report.md',
+  // First-run seed: the handoff that the template's `handoff` key names and the cloud loop reads (ADR 0287).
+  'docs/handoff.md',
 ]
 const EXPECT_N = EXPECT.length
 const manifestVer = JSON.parse(read(path.join(pluginRoot, '.claude-plugin', 'plugin.json'))).version
@@ -386,6 +388,31 @@ T('A stamp line says claimed built-in, not claim-it-yourself', () => {
 // The build runs with the Node that runs init.mjs, so no tool lookup can skip it.
 T('A build produced index.json', () => ok(isFile(path.join(secA().a, 'docs', 'index.json')), `out=${secA().rA.out}`))
 T('A build reported, not skipped', () => ok(m(secA().rA.out, R`built: index\.json`), secA().rA.out))
+
+// ADR 0287: a first run seeds the handoff and declares the loop, so /ywr-harness:loop-start passes its value checks
+// with no hand edit. The placed reader loads the placed declaration, as the skill's own command does.
+const secA2 = section(async () => {
+  const [{ a }] = await after(secA)
+  const mod = await import(pathToFileURL(path.join(a, 'scripts', 'harness', 'harness_config.mjs')).href)
+  const [cfg, warns] = mod.load(a)
+  return { cfg, warns, handoff: read(path.join(a, 'docs', 'handoff.md')) }
+})
+T('A2 the placed declaration loads handoff docs/handoff.md and the ADR 0279 loop defaults with no loop warning', () => {
+  const { cfg, warns } = secA2()
+  ok(cfg.handoff === 'docs/handoff.md' && JSON.stringify(cfg.loop) === JSON.stringify({ base: 'main', landing: 'merge', docs_only_skip_ci: false, depth_cap: 3 }) &&
+    !warns.some((w) => w.startsWith('loop.') || w.startsWith('handoff')), `handoff=${cfg.handoff} loop=${JSON.stringify(cfg.loop)} warns=${warns.join(' | ')}`)
+})
+T('A2 the seeded handoff holds the Current state and Open items sections and the next ID line', () => {
+  const { handoff } = secA2()
+  ok(m(handoff, R`(?m)^## Current state\s*$`) && m(handoff, R`(?m)^## Open items\s*$`) && m(handoff, R`(?m)^Next ID: O1\s*$`) &&
+    handoff.includes('- **O<n>** <action>. Trigger: <when>.'), handoff)
+})
+T('A2 the placed prose group claims docs/handoff.md and still claims README.md', () => {
+  const decl = JSON.parse(read(path.join(secA().a, '.harness.json')))
+  const prose = decl.groups.find((g) => g.name === 'prose')
+  const rx = new RegExp(`^(?:${prose?.match})`, 'u')
+  ok(prose && rx.test('docs/handoff.md') && rx.test('README.md'), JSON.stringify(prose))
+})
 
 // --- B: re-run is a no-op (idempotence) --------------------------------------------------------------
 // The report must say unchanged, not "refreshed": a no-op counted as a refresh hides which files
@@ -1169,6 +1196,8 @@ T('T4 complete seeds (with repo-only additions) carry no note', () => ok(secT4()
 // T5: an unparseable seed is a REPORTED probe skip — never fatal, never silent.
 const secT5 = section(async () => { const t5 = target('seed-bad-json'); write(path.join(t5, '.harness.json'), '{ not json'); return { rT5: await runInitA(['-Target', t5]) } })
 T('T5 unparseable seed: probe skip is reported, run exits 0', () => ok(secT5().rT5.code === 0 && m(secT5().rT5.out, 'drift probe skipped'), `exit=${secT5().rT5.code} out=${secT5().rT5.out}`))
+// ADR 0287: a first run that finds a declaration places no handoff, because that repo may keep its own elsewhere.
+T('T5 a run that finds a .harness.json places no docs/handoff.md (ADR 0287)', () => ok(!exists(path.join(fxBase, 'seed-bad-json', 'docs', 'handoff.md')), secT5().rT5.out))
 
 // T6: a seed read that fails with the EBUSY of a Windows lock is a reported probe skip, injected by preload (ADR 0264).
 const t6Preload = path.join(fxBase, 't6-read-gate.cjs')
@@ -1764,8 +1793,12 @@ const secX3 = section(async () => {
   const x3 = await scaffolded('cross-version-drift')
   write(path.join(x3, 'docs', 'build.sh'), '# local patch')
   write(path.join(x3, '.harness-version'), '0.0.1\n')
-  return { rX3: await runInitA(['-Target', x3]) }
+  // The handoff goes missing: a re-run on a repo with a declaration never places it again (ADR 0287).
+  fs.rmSync(path.join(x3, 'docs', 'handoff.md'))
+  const rX3 = await runInitA(['-Target', x3])
+  return { rX3, handoffAfter: exists(path.join(x3, 'docs', 'handoff.md')) }
 })
+T('X3 a re-run on a repo with a .harness.json does not place the missing docs/handoff.md (ADR 0287)', () => ok(!secX3().handoffAfter && m(secX3().rX3.out, 'created=0'), secX3().rX3.out))
 T('X3 older-stamp drift refreshes WITHOUT the block', () => ok(m(secX3().rX3.out, 'refreshed=1') && !m(secX3().rX3.out, 'SAME-VERSION drift'), secX3().rX3.out))
 // X4: same version, clean tree — no upstream line at all.
 const secX4 = section(async () => { const [{ x }] = await after(secX); return { rX4: await runInitA(['-Target', x]) } })

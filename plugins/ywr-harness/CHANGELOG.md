@@ -16,6 +16,13 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.99.6 — 2026-12-03
+
+- **수동 조치:** 이미 스캐폴드한 저장소에서 클라우드 루프를 쓰려면 `.harness.json` 에 `"loop": { "base": "main", "landing": "merge", "docs_only_skip_ci": false, "depth_cap": 3 }` 키를 추가하세요. `base` 는 저장소의 기본 브랜치여야 하므로 `main` 이 아니면 바꿉니다. 그리고 `handoff` 에 인계 파일 경로(예: `"handoff": "docs/handoff.md"`)를 적고, 그 파일에 `## Open items` 섹션을 만드세요. 항목은 `- **O<n>** <할 일>. Trigger: <언제>.` 형식이고, 다음 번호는 `Next ID: O<n>` 줄에 적습니다. 빠진 것이 있으면 `/ywr-harness:loop-start` 가 멈추고 추가할 내용을 그대로 보여 줍니다.
+- 새 저장소에서 `/ywr-harness:harness-init` 를 처음 실행하면 `docs/handoff.md` 와 `.harness.json` 의 `loop` 키가 함께 만들어집니다 (ywr-harness ADR 0287). `handoff` 는 `docs/handoff.md` 를 가리키고, 이 파일에는 `## Current state` 와 `## Open items` 섹션이 있습니다. 그래서 새 저장소는 손으로 고치지 않고 `/ywr-harness:loop-start` 를 쓸 수 있습니다. `loop` 키를 선언해도 아무것도 시작되지 않으며, 사람이 `/ywr-harness:loop-start` 를 입력해야 시작됩니다.
+- `.harness.json` 이 이미 있는 저장소에서 다시 실행하면 `docs/handoff.md` 를 만들지 않습니다. 그 저장소가 인계 파일을 다른 곳에 둘 수 있기 때문입니다. 루프는 여전히 `gh` 로그인과 Claude GitHub App 설치가 필요하고, 기본 `base: main` 은 기본 브랜치가 다른 저장소에서는 맞지 않습니다.
+- `/ywr-harness:loop-start` 는 `loop` 키가 없거나 `handoff` 가 비어 있으면 멈추고 추가할 내용을 그대로 출력합니다. 인계 파일이 없거나, `## Open items` 섹션이 없거나, 섹션에 항목이 없으면 큐가 비었다고 보고 on/off 선택 전에 멈추며 섹션 형태를 출력합니다. 큐가 비어도 기존 루프 트리거가 있으면 off 만 고를 수 있어, 끄거나 열린 PR 스택을 착륙할 수 있습니다. 트리거 조회는 읽기만 하므로 큐가 없는 저장소에는 트리거가 만들어지지 않습니다.
+
 ## v0.99.5 — 2026-12-03
 
 - **수동 조치:** 클라우드 루프를 쓰는 저장소는 `/ywr-harness:loop-start` 를 다시 실행해 주세요. 트리거가 매시간 cron 대신 새 루프 PR 이벤트로 실행되도록 바뀝니다. 다시 실행하기 전까지는 기존 트리거가 예전처럼 매시간 돕니다.

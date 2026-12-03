@@ -26,6 +26,7 @@
 //     silent (ywr-harness ADR 0029).
 //   - SEED files are never compared, because their content is the consuming repo's decisions. The
 //     one read of a seed is the retired-text scan below (ywr-harness ADR 0207), a fixed phrase list.
+//   - SEED_FIRST_RUN is not imported: a seed a re-run never places is no missing placement (ywr-harness ADR 0287).
 //
 // Byte difference cannot tell "repo behind plugin" from "repo ahead of the installed plugin". The
 // systemMessage says *differ*, never *outdated*, and additionalContext warns the model that a

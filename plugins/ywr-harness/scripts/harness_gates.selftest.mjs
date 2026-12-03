@@ -1954,14 +1954,20 @@ else console.log(captured.includes('review tier: full — critical surface touch
   // never read wider than it checks: the pairing covers the DESTINATION
   // axis only — the only axis SCAFFOLD_CLAIMS carries. A template SOURCE-key rename with the same
   // destination, or a GUARD_MARKER change, passes here by design; both are irrelevant to claims.
+  // The pairing covers TOOLCHAIN, GUARDED, SEED and SEED_CORPUS. No SEED_FIRST_RUN destination may be a claim.
   const placementPath = path.resolve(here, '../skills/harness-init/placement.mjs')
   const zDests = []
+  let zFirstRunDests = []
   let zExtractOk = false
   let zExtractWhy = ''
   try {
     const pl = await import(pathToFileURL(placementPath).href)
     // The JSON round trip reads each table as plain JSON, so a table that is no list reads as no list.
     const tables = JSON.parse(JSON.stringify({ TOOLCHAIN: pl.TOOLCHAIN, GUARDED: pl.GUARDED, SEED: pl.SEED, SEED_CORPUS: pl.SEED_CORPUS }))
+    // SEED_FIRST_RUN is read apart: its destinations are NOT built-in claims (ywr-harness ADR 0287).
+    const firstRun = JSON.parse(JSON.stringify(pl.SEED_FIRST_RUN ?? null))
+    if (!Array.isArray(firstRun) || !firstRun.length || firstRun.some((e) => !Array.isArray(e) || e.length !== 2 || typeof e[1] !== 'string' || !e[1])) throw new Error('SEED_FIRST_RUN is empty or malformed')
+    zFirstRunDests = firstRun.map((e) => e[1])
     zExtractOk = true
     for (const name of ['TOOLCHAIN', 'GUARDED', 'SEED', 'SEED_CORPUS']) {
       const v = tables[name]
@@ -1985,6 +1991,9 @@ else console.log(captured.includes('review tier: full — critical surface touch
     const zExtra = zActual.filter((x) => !has(zExpected, x))
     check('Z4 SCAFFOLD_CLAIMS == placement.mjs destinations + .harness-version (both directions)', !zMissing.length && !zExtra.length,
       `missing from SCAFFOLD_CLAIMS: [${zMissing.join(', ')}] · extra in SCAFFOLD_CLAIMS: [${zExtra.join(', ')}]`)
+    // A first-run seed path in the set would hide a repo's own file of that name from the ungrouped audit.
+    const zFirstClaimed = zFirstRunDests.filter((x) => has(zActual, x))
+    check('Z4 no SEED_FIRST_RUN destination is a built-in claim', zFirstRunDests.length > 0 && !zFirstClaimed.length, `claimed: [${zFirstClaimed.join(', ')}] of [${zFirstRunDests.join(', ')}]`)
   }
   })
   section('AA', [], async () => {

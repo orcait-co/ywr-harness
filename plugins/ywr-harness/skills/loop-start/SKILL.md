@@ -36,12 +36,16 @@ skill puts in the trigger prompt. Follow the steps in order.
 3. A warning that starts with `.harness.json` or `loop.base` stops the skill. Show the warning. A run of
    `/ywr-harness:loop-run` stops on the same warnings.
 4. `loop` is `null` when `.harness.json` declares no `loop` key. Then stop, and print the key to add:
-   `"loop": { "base": "main", "landing": "merge", "docs_only_skip_ci": false, "depth_cap": 3 }`. Say that `landing`
-   `ff-push` fits a `main` without branch protection.
+   `"loop": { "base": "main", "landing": "merge", "docs_only_skip_ci": false, "depth_cap": 3 }`. Say that `base` must be
+   the default branch of the repository, so it changes when the default is not `main`. Say that `landing`
+   `ff-push` fits a `main` without branch protection. Say that the key starts nothing: only a person who types this
+   skill starts the loop (ywr-harness ADR 0287). When item 6 stops the skill, or item 12 finds an empty queue, print
+   their additions in the same answer.
 5. Show every other warning. A warning that starts with `loop.` means the reader used the default of that field. Ask
    whether to go on with the defaults. A no stops the skill.
 6. `handoff` must be a file path. An empty value or a value that ends in `/` stops the skill: a loop run reads one
-   handoff file.
+   handoff file. Print the line `"handoff": "docs/handoff.md"` and the section of "The open items section" below. Say
+   that a repository with its own handoff file declares that path instead, and that the file needs the same section.
 7. Run `git remote get-url origin`. Take `<owner>/<repo>` as step 1 of "Values of this repository" in
    `/ywr-harness:loop-run` says, and check both names. A URL that is not a GitHub URL stops the skill. Never show the
    rest of the URL.
@@ -55,6 +59,10 @@ skill puts in the trigger prompt. Follow the steps in order.
     Keep the list `stages`. An empty list means that no stage is declared. Show each problem line. A non-zero exit
     or an output that is not JSON is a failed read. Tell the person the exit code and the output. The list is then
     unknown.
+12. Read the file that `handoff` names, from the repository root. Decide whether the queue is empty. Three cases make it
+    empty: the file is missing, or it has no line `## Open items`, or that section holds no bullet that starts with
+    `- **` and an ID. The section ends at the next `## ` heading. Keep which case holds. This item stops nothing. Step 3
+    uses the result, so a person with an empty queue can still turn the loop off (ywr-harness ADR 0287).
 
 ## Step 2. The trigger lookup
 
@@ -77,11 +85,16 @@ A loop trigger starts no run on a clock. A GitHub trigger starts a run when a lo
 (ywr-harness ADR 0285). The cron `0 0 1 1 *` marks a trigger whose GitHub trigger is attached. The cron `0 0 2 1 *`
 marks a trigger that waits for it. Each cron fires once each year.
 
-1. Ask: on or off.
-2. Off with a trigger: run the action `update` with `{"enabled": false}`. Relay the answer. A refused update stops
+1. With an empty queue (step 1.12) and no trigger from step 2, stop before the choice. Print the section of "The open
+   items section" below. Say which case holds: the file to create, the text to add or the first item to add. Step 2
+   only reads, so a repository with no queue creates no trigger (ywr-harness ADR 0287).
+2. With an empty queue and a trigger from step 2, offer the off choice only. Say that the on choice needs a queue. Print
+   the same section. Ask whether to turn the trigger off. A yes goes on as item 4 says. A no ends the skill.
+3. Otherwise ask: on or off.
+4. Off with a trigger: run the action `update` with `{"enabled": false}`. Relay the answer. A refused update stops
    the skill. Go to "Step 4. Land the open stack" on the off path (ywr-harness ADR 0284).
-3. Off with no trigger: say there is no trigger to turn off. Go to "Step 4. Land the open stack" on the off path.
-4. On: say that the skill starts the first run after the write. Say that each new loop pull request starts the next
+5. Off with no trigger: say there is no trigger to turn off. Go to "Step 4. Land the open stack" on the off path.
+6. On: say that the skill starts the first run after the write. Say that each new loop pull request starts the next
    run. Say that a full stack starts no run until the person lands it and runs this skill again.
 
 ## Step 4. Land the open stack
@@ -184,6 +197,23 @@ after this step and never reaches the queue.
     now. Recommend no.
 21. Relay the trigger URL from the answer. Say that each run bills the account of the person. Say that the host sends
     one push to the phone when each run ends.
+
+## The open items section
+
+The loop queue is the `## Open items` section of the handoff file. `/ywr-harness:harness-init` seeds it in
+`docs/handoff.md` on the first run of a repository, and never on a re-run (ywr-harness ADR 0287). Print this shape
+when a step above asks for it:
+
+```markdown
+## Open items
+
+Next ID: O1
+
+- **O1** <action>. Trigger: <when>.
+```
+
+Each bullet starts with `- **O<n>**`. The `Next ID:` line holds the number of the next item. A new item takes that
+number and raises it. A trigger that says "a loop run picks it" marks the item for the queue of step 5.
 
 ## The trigger prompt
 

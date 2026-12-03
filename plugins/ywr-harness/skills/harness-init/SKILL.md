@@ -53,6 +53,8 @@ Safe by construction, and the split is the reason to re-run rather than diff by 
   byte-identical and reported as preserved (template-only additions are reported on the same
   line, ywr-harness ADR 0051). A seed this repo does not have yet — e.g. the root `.gitignore` (ywr-harness ADR 0053)
   on a repo scaffolded before it existed — IS placed by a re-run: creation is not an overwrite.
+  One seed is the exception: `docs/handoff.md` is placed only on a run that finds no `.harness.json`, because a
+  repo that already has a declaration may keep its handoff elsewhere (ywr-harness ADR 0287). A re-run never adds it.
 - **Nothing is ever deleted.** Accumulated ADRs and specs are untouched.
 - **A retired file is named, never removed.** A file that an earlier release placed and this one no
   longer places (today `docs/build.ps1`, replaced by `docs/build.mjs`, and the seven Python files that
@@ -129,6 +131,13 @@ no report.
    `review.docs_only probe skipped`, `docs_only listing stopped` or `not compared`, the compare
    did not finish. Then check the value by hand: no entry may match `CLAUDE.md`, `AGENTS.md`,
    `REVIEW.md`, a file under `docs/prompts/` or a `.py`, `.ps1`, `.mjs` or `.sh` file under `docs/`.
+7. **Read the seeded handoff** `docs/handoff.md` when the run created it (ywr-harness ADR 0287). The template
+   declares it as `handoff` and declares the `loop` key, so `/ywr-harness:loop-start` needs no hand edit. Tell the
+   member to put the first work items under `## Open items`, and to set `loop.base` to the default branch of the repo
+   when that branch is not `main`. The `loop` key starts nothing. An existing `.harness.json` stays as it is, and
+   the member adds the key and the section by hand when the drift note names `loop`. When the repo already keeps a
+   handoff elsewhere, such as `SESSION_HANDOFF.md`, and the run still created `docs/handoff.md`, point `handoff` at the
+   existing file. Add the `## Open items` section there when it is missing. Delete the unused `docs/handoff.md` seed.
 
 If the run reported `SKIP build — docs/build.mjs exited <code>` or `SKIP build — docs/build.mjs is not in
 this repo`, the four surfaces do not exist yet: no tooling can query this repo's decisions until

@@ -308,6 +308,8 @@ export const RETIRED_SCRIPTS = { 'docs/check_docs.py': 'docs/check_docs.mjs' }
 // groups entry for a scaffold file. The claim ships in the same refresh as its file. The paths are
 // exact, never prefixes or globs, so a new kind of file still surfaces as ungrouped. Declared groups
 // win, and this set only consumes leftovers.
+// SEED_FIRST_RUN destinations are not built-in claims: the template prose group claims them only in a repo the
+// scaffold placed (ywr-harness ADR 0287).
 //
 // This set is a second copy of the `placement.mjs` tables of the ywr-harness plugin. A consuming
 // repo's emitter cannot read them, because no plugin exists in CI (ywr-harness ADR 0014). The ywr-harness

@@ -10,6 +10,7 @@
 //   GUARDED      Placed when absent, refreshed when the file carries the guard marker, otherwise refused and reported.
 //   SEED         Created once, never overwritten. An existing seed is reported as preserved.
 //   SEED_CORPUS  A seed placed only when the repo holds no decision record.
+//   SEED_FIRST_RUN  A seed placed only when the repo has no .harness.json before the run (ywr-harness ADR 0287).
 // A retired file is no longer placed and is only reported. This script never deletes a file.
 //
 // On a first run (no .harness-version stamp), an existing differing file at a toolchain path is
@@ -36,7 +37,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { git_result, git_absent, which_on_path } from '../../scripts/harness_git.mjs'
-import { TOOLCHAIN, INTRODUCED_IN, GUARD_MARKER, GUARDED, SEED, SEED_CORPUS, RETIRED } from './placement.mjs'
+import { TOOLCHAIN, INTRODUCED_IN, GUARD_MARKER, GUARDED, SEED, SEED_CORPUS, SEED_FIRST_RUN, RETIRED } from './placement.mjs'
 
 const WIN = process.platform === 'win32'
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -612,10 +613,17 @@ async function main() {
     place(rel, dest, true, true)
   }
 
+  // The declaration is read before the SEED loop, because that loop places `.harness.json` itself.
+  // A repo that has one may keep its handoff elsewhere, so the first-run seeds skip it (ywr-harness ADR 0287).
+  const hadDeclaration = isFile(path.join(root, '.harness.json'))
+
   let considered = 0
   for (const [k, v] of TOOLCHAIN) { place(k, v, true); considered++ }
   for (const [k, v] of GUARDED) { placeGuarded(k, v); considered++ }
   for (const [k, v] of SEED) { place(k, v, false); considered++ }
+  if (!hadDeclaration) {
+    for (const [k, v] of SEED_FIRST_RUN) { place(k, v, false); considered++ }
+  }
 
   // The corpus seed is placed only when the repo holds no decision records, whatever their naming
   // convention (prefixed, bare-numbered or dated names) or home. A second 0001 would fork the decision history.

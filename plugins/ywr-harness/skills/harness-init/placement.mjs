@@ -11,6 +11,7 @@
 //   GUARDED      Placed when absent, refreshed when the file carries GUARD_MARKER, otherwise refused and reported.
 //   SEED         Created once, never overwritten. A repo's own decisions live in these files.
 //   SEED_CORPUS  Seeded only when the repo holds no decision record yet.
+//   SEED_FIRST_RUN  Seeded like SEED, and only on a run that finds no `.harness.json`.
 //   RETIRED      No longer placed. Reported when found, never deleted.
 
 const pairs = (list) => Object.freeze(list.map((p) => Object.freeze([...p])))
@@ -92,6 +93,13 @@ export const SEED = pairs([
   // switch (ywr-harness ADR 0180). A repo rewrites them for its own rules.
   ['docs/prompts/review-start.md', 'docs/prompts/review-start.md'],
   ['docs/prompts/ready-report.md', 'docs/prompts/ready-report.md'],
+])
+
+// Placed only on a run that finds no `.harness.json`, and never on a re-run. The template's `handoff`
+// key names this path, but a repo that already has a declaration may keep its resume doc elsewhere,
+// so a re-run must not add a second one (ywr-harness ADR 0287).
+export const SEED_FIRST_RUN = pairs([
+  ['docs/handoff.md', 'docs/handoff.md'],
 ])
 
 // Files that the scaffold no longer places. A re-run never deletes, so init.mjs names each one it
