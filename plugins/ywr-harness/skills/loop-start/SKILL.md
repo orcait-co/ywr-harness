@@ -146,8 +146,7 @@ after this step and never reaches the queue.
 6. For each unmarked item in the queue, ask the person for its option in one line. The queue entry carries it.
 7. An entry option is one line of plain text. Refuse a control character or the text `Queue:`.
 8. When the list `stages` of step 1.11 is not empty, name the stages and ask whether each run turns
-   `/ywr-harness:auto` on. Recommend yes: each run then gets the stage prompts and the side checks of this repository.
-   Say that each side check bills the person's account. With an unknown list, ask too, say that the read failed and
+   `/ywr-harness:auto` on. Recommend yes: each run then gets the stage prompts of this repository. With an unknown list, ask too, say that the read failed and
    recommend no. With no stage, ask nothing: the answer is no.
 
 ## Step 6. The trigger write

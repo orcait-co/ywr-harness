@@ -31,7 +31,7 @@ Do this before any tool call.
 
 - This run is unattended. Ask no question. Take the recommended option of each choice. Record it as the rule on free
   text below says.
-- A stage prompt or a side check of `/ywr-harness:auto` can arrive as context at a stage (ywr-harness ADR 0283). Follow
+- A stage prompt of `/ywr-harness:auto` can arrive as context at a stage (ywr-harness ADR 0283). Follow
   it where it agrees with this skill. Where it asks for an owner question or for a step that this skill forbids, this
   skill wins.
 - The rule on the switch: at step 0.3, run `git rev-parse --git-path ywr-harness/auto.json` once, then `cat` the path that it prints. The
@@ -62,7 +62,7 @@ Do this before any tool call.
   the phone of the person when the run ends (ywr-harness ADR 0285). Name the run branch and the pull request number when
   they exist. Name each
   warning and each ignored name from the checks below. When `git rev-parse --git-path ywr-harness/auto-stages.jsonl`
-  names a file that exists, quote each of its records with its `stage`, `outcome`, `check` and `ms`. Mark each record
+  names a file that exists, quote each of its records with its `stage`, `outcome` and `ms`. Mark each record
   whose `outcome` is `withheld-no-baseline`, `withheld-changed` or `unreadable`. The stage log stays in the cloud
   checkout and ends with the run, so the stop summary is its only record (ywr-harness ADR 0285). With no such file,
   say so.

@@ -98,20 +98,19 @@ turns it on for this checkout only: the state lives under the git directory, so 
 and other clones stay off. `/ywr-harness:auto off` and `status` do the rest; no command runs a model
 turn. While it is on, and `.harness.json` declares `decision_prompts`, the module adds the declared
 `.md` prompt to Claude's input at two stages: the `/code-review` Skill call of the slice close
-(`review-start`) and the `harness_gates.mjs --tree` run (`ready-report`). The `review-start` stage data is
-the review level, so its side check has little to judge. A `.harness.json` that still declares
-`review-digest` gets a problem line in `status`: ywr-harness ADR 0215 retired that stage. An
-entry with `"check": true` also asks one `sonnet` model call about that stage's data and adds the
-answer beside the prompt; the stage waits for it (about 1 s measured, 30 s at most). While the switch
+(`review-start`) and the `harness_gates.mjs --tree` run (`ready-report`). A `.harness.json` that still
+declares `review-digest` gets a problem line in `status`: ywr-harness ADR 0215 retired that stage. An
+entry whose `check` is anything but `false` gets a problem line too: ywr-harness ADR 0289 retired the side check, and the
+module ignores the key. No stage makes a model call. While the switch
 is on, Claude and its subagents cannot edit `.harness.json` or a declared prompt file with the edit
 tools, and the switch file is never theirs to write, on or off. A shell command can still write
 them, so the typed `on` also hashes `.harness.json` and every declared prompt file into the session's
 memory: a stage whose inputs changed since then, or a session where nobody typed `on` (a new session,
-`--resume`, a plugin reload), gets no prompt and no side check, only a one-line notice.
+`--resume`, a plugin reload), gets no prompt, only a one-line notice.
 Type `on` again after checking the change; its reply names the inputs that differ from the baseline it
 replaces. The check holds inside one session only: each `on` trusts the files as they are on disk, so a
 loop launcher that sends `on` at every new session accepts whatever an earlier session wrote through a
-shell. Check the inputs before a scripted `on`. Off, the module adds nothing and calls no model. The
+shell. Check the inputs before a scripted `on`. Off, the module adds nothing. The
 module needs Claude Code 2.1.287+ with mods allowed:
 
 ```json
@@ -120,24 +119,20 @@ module needs Claude Code 2.1.287+ with mods allowed:
     "ready-report":  { "prompt": "docs/prompts/ready-report.md" } } }
 ```
 
-Start with `check` off: the side check's answers were measured on three gate runs only, and a wrong
-answer lands at the decision point. Turn it on per stage once you have read its answers on real slices.
-
 `/ywr-harness:harness-init` seeds both stages (ADR 0180). It places `docs/prompts/review-start.md` and
 `docs/prompts/ready-report.md` when they are absent and never overwrites them, and the `.harness.json`
-template declares both with no `check`. The template's `review.docs_only` excludes `docs/prompts/`, so a
+template declares both stages. The template's `review.docs_only` excludes `docs/prompts/`, so a
 change to a prompt file alone is never review-exempt. A repository that has run `harness-init` before
 gets the files and a drift note about the missing declaration on a re-run; its own `.harness.json`
 and `review.docs_only` stay as they are. With no stage declared, `status`, `on` and `off` print the declaration shape and
 say that `harness-init` places the prompt files.
 
 While the switch is on, each detected stage appends one JSON line to `auto-stages.jsonl` beside the
-switch file in the git directory: `{at, stage, outcome, check, ms}`. `outcome` is `added`,
-`withheld-no-baseline`, `withheld-changed`, `undeclared` or `unreadable`. `check` is `off`, `answer`,
-`none` (the model answered `NONE`), `timeout` (no answer in time, or a failed call) or `busy` (another
-check was running). `ms` runs from the switch read to the end of the stage's work, without the log
-write. The file keeps the last 200 lines, and `status`, `on` and `off` print the last one, rebuilt from
-its five fields; a line of any other shape prints as `(형식이 맞지 않는 줄)` (ADR 0181). Two log writes
+switch file in the git directory: `{at, stage, outcome, ms}`. `outcome` is `added`,
+`withheld-no-baseline`, `withheld-changed`, `undeclared` or `unreadable`. `ms` runs from the switch read to
+the end of the stage's work, without the log write. A line that an older release wrote also holds a `check`
+field. The file keeps the last 200 lines, and `status`, `on` and `off` print the last one, rebuilt from
+its four fields without `check`; a line of any other shape prints as `(형식이 맞지 않는 줄)` (ADR 0181). Two log writes
 that overlap can lose one line. A failed log write changes nothing else, a failed read of an existing log
 leaves it as it was, and at a stage an off switch neither reads nor writes the file. A shell can write
 the file, so a line is a measurement aid and no proof that a stage ran.

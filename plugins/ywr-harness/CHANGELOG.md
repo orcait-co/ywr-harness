@@ -16,6 +16,11 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.100.0 — 2026-12-03
+
+- `/ywr-harness:auto` 의 side check 를 없앴습니다 (ywr-harness ADR 0289). `.harness.json` 의 `decision_prompts` 항목에 `"check": true` 를 적으면 stage 마다 모델을 한 번 더 불러 그 답을 prompt 옆에 붙이던 기능입니다. 그 호출은 대화를 읽지 못하고 prompt 파일과 stage 데이터(리뷰 수준 한 줄이나 `--tree` 한 줄)만 읽어서 판단할 거리가 없었습니다. 이제 stage 는 선언한 prompt 만 넣고 모델을 부르지 않습니다. 멤버가 할 일은 없습니다. 남아 있는 `"check": true` 는 무시되고, `/ywr-harness:auto status` 와 `/ywr-harness:loop-start` 가 그 줄을 알려 줍니다. 지워도 되고 그대로 두어도 됩니다. 단계 기록(`auto-stages.jsonl`)의 새 줄에는 `check` 필드가 없고, 예전 줄은 그대로 읽힙니다.
+- 하네스 자체 테스트만 바뀌었습니다. 멤버가 할 일은 없습니다. 클라우드 루프 실행(`/ywr-harness:loop-run`)이 브랜치 이름을 검사하는 정규식과 `.harness.json` 의 `loop.base` 를 검사하는 규칙이 같은 이름을 받아들이는지 테스트가 확인합니다. 둘 중 하나만 바뀌면 테스트가 실패합니다.
+
 ## v0.99.6 — 2026-12-03
 
 - **수동 조치:** 이미 스캐폴드한 저장소에서 클라우드 루프를 쓰려면 `.harness.json` 에 `"loop": { "base": "main", "landing": "merge", "docs_only_skip_ci": false, "depth_cap": 3 }` 키를 추가하세요. `base` 는 저장소의 기본 브랜치여야 하므로 `main` 이 아니면 바꿉니다. 그리고 `handoff` 에 인계 파일 경로(예: `"handoff": "docs/handoff.md"`)를 적고, 그 파일에 `## Open items` 섹션을 만드세요. 항목은 `- **O<n>** <할 일>. Trigger: <언제>.` 형식이고, 다음 번호는 `Next ID: O<n>` 줄에 적습니다. 빠진 것이 있으면 `/ywr-harness:loop-start` 가 멈추고 추가할 내용을 그대로 보여 줍니다.

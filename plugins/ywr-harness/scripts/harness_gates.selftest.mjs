@@ -2265,6 +2265,41 @@ else console.log(captured.includes('review tier: full — critical surface touch
     g('AA3 loop: absent is null, defaults fill, a bad base, landing, flag or cap warns and takes its default', fails.length === 0, `AA3-FAIL: ${fails.join('; ')}`)
   }
   })
+  section('AA3b', [], async () => {
+  // --- AA3b: one safe-name rule has two texts, the run skill regex and branch_ok (ywr-harness spec 0022 §4.1, §5) ---
+  {
+    const fails = []
+    const text = fs.readFileSync(path.join(here, '..', 'skills', 'loop-run', 'SKILL.md'), 'utf8')
+    // The fence must follow the rule's own paragraph, so a later ```text block never stands in for a removed rule.
+    const block = /^\*\*The branch name rule\.\*\*[^\n]*(?:\r?\n[^\r\n]+)*\r?\n\r?\n```text\r?\n(.*)\r?\n```/mu.exec(text)
+    let rx = null
+    if (!block) fails.push('no ```text block under **The branch name rule.** in skills/loop-run/SKILL.md')
+    else {
+      try { rx = new RegExp(block[1]) } catch (e) { fails.push('the rule does not compile: ' + e.message) }
+    }
+    if (rx) {
+      const toks = ['a', 'Z9', '.', '/', '-', '_', '.lock', ' ', '\n']
+      const corpus = []
+      for (let c = 0; c < 128; c++) corpus.push(String.fromCharCode(c))
+      let layer = ['']
+      for (let n = 1; n <= 4; n++) {
+        layer = layer.flatMap((p) => toks.map((t) => p + t))
+        corpus.push(...layer)
+      }
+      corpus.push('release/1.x', 'claude/loop-run-20261203-011953-5404', 'a.lockb', 'a.lock.b', 'x/a.lock/y', 'main\n')
+      let yes = 0
+      const differ = []
+      for (const s of corpus) {
+        const want = hc.branch_ok(s)
+        if (want) yes++
+        if (rx.test(s) !== want) differ.push(`${JSON.stringify(s)}: regex ${!want} branch_ok ${want}`)
+      }
+      if (differ.length) fails.push(`${differ.length} of ${corpus.length} strings differ, the first 10: ${differ.slice(0, 10).join(', ')}`)
+      if (yes === 0 || yes === corpus.length) fails.push(`vacuous corpus: ${yes} of ${corpus.length} accepted`)
+    }
+    g('AA3b the loop-run branch name regex and branch_ok agree on every corpus string', fails.length === 0, `AA3b-FAIL: ${fails.join('; ')}`)
+  }
+  })
   section('AA4', [], async () => {
   // --- AA4: an unknown key warns at the top level, in docs, verify, review, retro and a group entry (spec 0007 §3.1) ---
   {

@@ -2,10 +2,9 @@
 // `mods.mjs` registers it. The contract is ywr-harness spec 0006 §3.7.
 //
 // While `/ywr-harness:auto on` holds in this checkout AND `.harness.json` declares `decision_prompts`, the
-// module adds the repo's own prompt to the model's input at two slice stages. With `check: true` it also
-// asks one side-check model call and adds its answer beside the prompt:
+// module adds the repo's own prompt to the model's input at two slice stages:
 // - `review-start`: a main-loop Skill call of the built-in `/code-review` (`isReviewCall`, ywr-harness ADR 0215
-//   Decision 10). The stage data is the call's args, which hold the review level.
+//   Decision 10).
 // - `ready-report`: a main-loop shell call whose last step is `harness_gates.mjs --tree` (`isTreeRun` of
 //   `slice-status.mjs`, which stays unregistered, ywr-harness ADR 0140; this module imports its pure half only).
 //
@@ -14,7 +13,7 @@
 // stage either (ywr-harness ADR 0215). A `.harness.json` that still declares either gets a problem line,
 // never a silent ignore.
 //
-// The subagent deny (ywr-harness ADR 0201) is no stage: no prompt file, no side check, no stage log. Only
+// The subagent deny (ywr-harness ADR 0201) is no stage: no prompt file, no stage log. Only
 // the main loop may run a close, which writes the handoff and one commit. The `tool.call` hook answers a
 // Skill call of `ywr-harness:slice-close` that carries an `agentId` with `SUBAGENT_CLOSE_DENY`, whatever the
 // switch state, with no file read and no git call. A typed `/ywr-harness:slice-close` never reaches `tool.call`.
@@ -22,11 +21,8 @@
 // The module shows the person no toast (ywr-harness ADR 0202).
 //
 // At each stage the hook runs the stage call first. It then reads the switch, `.harness.json` and every
-// declared prompt file once, and awaits the side check for at most `CHECK_WAIT_MS` (ywr-harness ADR 0175
-// Decisions 5, 7 and 9). The side check is `$.model.complete` on the `sonnet` alias at effort low, NOT
-// `$.model.fork`: a fork continues the main task, tries tools and holds the stage for seconds
-// (ywr-harness fact 178). Its prompt is `FRAME`, the prompt file and the stage's own data. It reads no conversation.
-// A call with an `agentId` (a subagent) never starts a stage, and one side check runs at a time.
+// declared prompt file once. A call with an `agentId` (a subagent) never starts a stage. The module makes no
+// model call (ywr-harness ADR 0289). A `check` key changes no stage; any value but `false` adds one problem line.
 //
 // The edit guard (ywr-harness ADR 0175 Decision 13) covers the main loop and every subagent. While the
 // switch is on, an Edit / Write / NotebookEdit of `.harness.json` or a declared prompt file is denied.
@@ -41,7 +37,7 @@
 // prompt file in this module's memory, which no shell call reaches. A stage hashes the texts it read and
 // uses those same texts, so the check and the use see one read. A changed input, or a session where nobody
 // typed the command (a new session, `--resume`, a plugin reload, a switch file a shell wrote), withholds the
-// stage: no static prompt, no side check, one fixed line for the model (`withheldText`).
+// stage: no prompt, one fixed line for the model (`withheldText`).
 // `/ywr-harness:auto on` again takes a new baseline, and `off` drops it.
 //
 // The switch state is `<git-path>/ywr-harness/auto.json` (ywr-harness ADR 0174 Decision 3), per worktree and
@@ -49,18 +45,19 @@
 // (ywr-harness fact 136). The skill body runs only where the host drops the module.
 //
 // The stage log (ywr-harness ADR 0180): while the switch is on, each detected stage appends one JSON line
-// `{at, stage, outcome, check, ms}` to `auto-stages.jsonl` beside the switch file. `$.fs` has no append
+// `{at, stage, outcome, ms}` to `auto-stages.jsonl` beside the switch file. `$.fs` has no append
 // call, so the hook reads the whole file, adds the line, keeps the last `LOG_MAX` lines and writes it
 // whole. A failed write is swallowed. A failed read of a log that exists skips the write, and a missing
 // log starts empty (ywr-harness ADR 0181). At a stage with the switch off the hook neither reads nor writes
-// it. `status`, `on` and `off` print the last line, rebuilt from its five fields after a shape check
-// (`shownStage`). A line of another shape prints as `LOG_ODD` (ywr-harness ADR 0181), because the file is
+// it. `status`, `on` and `off` print the last line, rebuilt from its four fields after a shape check
+// (`shownStage`). A line with a key outside the four fields, `check` included, still passes; the rebuilt
+// line drops that key. A line of another shape prints as `LOG_ODD` (ywr-harness ADR 0181), because the file is
 // shell-writable and a line proves nothing about a stage. `ms` runs from the switch read to the end of the
 // stage work, without the log write. A stage whose work throws leaves no line. Two overlapping log writes
 // can lose one line, because the later whole-file write wins (ywr-harness ADR 0180).
 //
 // A checkout with the switch off pays one `git rev-parse`, started without a wait at the first main turn.
-// A call that is not a stage costs no file read and no model call. The cache is refreshed at each stage
+// A call that is not a stage costs no file read. The cache is refreshed at each stage
 // and each `/ywr-harness:auto`, so a switch turned on from ANOTHER session reaches this session's edit
 // guard only at its next stage.
 //
@@ -75,21 +72,9 @@ export const STATE_REL = 'ywr-harness/auto.json'
 export const LOG_FILE = 'auto-stages.jsonl'   // beside the switch file
 export const LOG_MAX = 200                    // lines the stage log keeps
 export const OUTCOMES = ['added', 'withheld-no-baseline', 'withheld-changed', 'undeclared', 'unreadable']
-export const CHECKS = ['off', 'answer', 'none', 'timeout', 'busy']
-export const CHECK_WAIT_MS = 30000
-export const CHECK_MODEL = 'sonnet'
-export const CHECK_EFFORT = 'low'
-export const CHECK_MAX_TOKENS = 1024
 export const PROMPT_MAX = 16000 // characters of one prompt file the model reads
-export const DATA_MAX = 6000    // characters of stage data in the side-check prompt
 export const SHELL_TOOLS = ['Bash', 'PowerShell']
 export const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit']
-export const FRAME =
-  'You are a side check that ywr-harness runs at one stage of a coding session. You see only the ' +
-  'repository prompt and the stage data below, not the conversation. Read both. Answer in plain text ' +
-  'with the one thing the main session should check or do now, judged from the stage data. Keep it ' +
-  'short: the main session reads it as added context, and the answer stops at a small token cap. If ' +
-  'nothing needs saying, answer exactly NONE.'
 
 export const INPUT_HARNESS = '.harness.json'
 
@@ -111,8 +96,12 @@ export const NOT_STAGES = {
     '/code-review call instead — ignored',
 }
 
-// `decision_prompts` of a parsed `.harness.json`: `{ stages: { <stage>: { prompt, check } }, problems }`.
-// A bad entry is dropped and named; it never turns a stage on.
+// The problem line of a `check` key whose value is not `false` (ywr-harness ADR 0289).
+export const CHECK_RETIRED = 'the side check is retired (ywr-harness ADR 0289) — the check key is ignored'
+
+// `decision_prompts` of a parsed `.harness.json`: `{ stages: { <stage>: { prompt } }, problems }`.
+// A bad entry is dropped and named; it never turns a stage on. A `check` key never drops an entry
+// (ywr-harness ADR 0289): `false` or no key is silent, any other value adds a problem line.
 export function parseDecl(raw) {
   const out = { stages: {}, problems: [] }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
@@ -130,7 +119,7 @@ export function parseDecl(raw) {
       continue
     }
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      out.problems.push(`decision_prompts.${name}: expected an object with prompt and check — ignored`)
+      out.problems.push(`decision_prompts.${name}: expected an object with prompt — ignored`)
       continue
     }
     const prompt = safePromptPath(entry.prompt)
@@ -138,13 +127,10 @@ export function parseDecl(raw) {
       out.problems.push(`decision_prompts.${name}.prompt: expected a repo-relative .md path — ignored`)
       continue
     }
-    if (entry.check !== undefined && typeof entry.check !== 'boolean') {
-      out.problems.push(`decision_prompts.${name}.check: expected true or false — ignored`)
-      continue
-    }
+    if (entry.check !== undefined && entry.check !== false) out.problems.push(`decision_prompts.${name}.check: ${CHECK_RETIRED}`)
     const extra = Object.keys(entry).filter(k => k !== 'prompt' && k !== 'check')
-    if (extra.length) out.problems.push(`decision_prompts.${name}: unknown key ${extra.join(', ')} ignored (known: prompt, check)`)
-    out.stages[name] = { prompt, check: entry.check === true }
+    if (extra.length) out.problems.push(`decision_prompts.${name}: unknown key ${extra.join(', ')} ignored (known: prompt)`)
+    out.stages[name] = { prompt }
   }
   return out
 }
@@ -178,41 +164,9 @@ export function stageOfToolCall(e) {
   return null
 }
 
-// What the side check reads about the stage: the review call's args (the level), or the gate output.
-export function stageData(stage, e, r) {
-  let data = ''
-  if (stage === 'review-start') {
-    const args = e ? e.args : undefined
-    if (typeof args === 'string') data = args.trim()
-    else if (args !== undefined && args !== null) { try { data = JSON.stringify(args) } catch { data = '' } }
-  } else if (stage === 'ready-report') data = r && typeof r.text === 'string' ? r.text : ''
-  return cut(String(data ?? ''), DATA_MAX)
-}
-
-export function checkPrompt(stage, promptText, data) {
-  return `${FRAME}\n\n## Stage\n${stage}\n\n## Repository prompt\n${cut(promptText, PROMPT_MAX)}\n\n` +
-    `## Stage data\n${data || '(none)'}`
-}
-
 export function contextText(stage, path, promptText) {
   return `ywr-harness decision prompt for the ${stage} stage (from ${path}, declared in .harness.json):\n` +
     cut(promptText, PROMPT_MAX)
-}
-
-// The side check's answer as the model reads it; null for NONE, an empty answer, or no answer.
-export function answerText(stage, r) {
-  if (!r || r.isAnswered !== true || typeof r.text !== 'string') return null
-  const t = r.text.trim()
-  if (!t || /^none\.?$/i.test(t)) return null
-  return `ywr-harness side check at the ${stage} stage (a separate model call that read the repository ` +
-    `prompt and the stage data, not this conversation):\n${cut(t, DATA_MAX)}`
-}
-
-// A reply that carried no usable answer: NONE or blank text, or the host's `empty-reply` (ywr-harness spec 0006 §3.7).
-export function repliedNothing(r) {
-  if (!r) return false
-  if (r.isAnswered === false) return r.reason === 'empty-reply'
-  return r.isAnswered === true && typeof r.text === 'string' && /^(?:none.?)?$/i.test(r.text.trim())
 }
 
 export function isAbsolute(p) {
@@ -257,7 +211,7 @@ export function logPathOf(statePath) {
 
 // One stage record as one JSON line (JSON never carries a raw newline).
 export function stageLine(rec) {
-  return JSON.stringify({ at: rec.at, stage: rec.stage, outcome: rec.outcome, check: rec.check, ms: rec.ms })
+  return JSON.stringify({ at: rec.at, stage: rec.stage, outcome: rec.outcome, ms: rec.ms })
 }
 
 // The log's text with `line` added and only the last `max` lines kept; every line ends in a newline.
@@ -273,9 +227,9 @@ export function lastLine(text) {
   return lines.length ? lines[lines.length - 1].trim() : ''
 }
 
-// The stage log's last line as the replies show it: rebuilt from its five fields when each one has its
+// The stage log's last line as the replies show it: rebuilt from its four fields when each one has its
 // logged shape, so a shell-written line cannot put its own text in a reply; `LOG_ODD` for any other line
-// (ywr-harness ADR 0181).
+// (ywr-harness ADR 0181). Any key outside the four fields, `check` included, is dropped.
 export const LOG_ODD = '(형식이 맞지 않는 줄)'
 // `at` as the module writes it: the `toISOString` text of a real time, so an impossible date fails
 const isIsoAt = at => typeof at === 'string' && Number.isFinite(Date.parse(at)) &&
@@ -286,12 +240,12 @@ export function shownStage(line) {
   try { r = JSON.parse(line) } catch { return LOG_ODD }
   const ok = r !== null && typeof r === 'object' && !Array.isArray(r) &&
     isIsoAt(r.at) && STAGES.includes(r.stage) &&
-    OUTCOMES.includes(r.outcome) && CHECKS.includes(r.check) && Number.isSafeInteger(r.ms) && r.ms >= 0
+    OUTCOMES.includes(r.outcome) && Number.isSafeInteger(r.ms) && r.ms >= 0
   return ok ? stageLine(r) : LOG_ODD
 }
 
 // The declaration shape that `status` shows when no stage is declared (ywr-harness ADR 0180 Decision 7).
-export const DECL_SHAPE = '{"decision_prompts":{"ready-report":{"prompt":"docs/prompts/ready-report.md","check":false}}}'
+export const DECL_SHAPE = '{"decision_prompts":{"ready-report":{"prompt":"docs/prompts/ready-report.md"}}}'
 
 // `changed`: the inputs that differ from the session's baseline, or null when the session has none.
 // `baseLine`: the `on` reply's own baseline line, in place of the computed one.
@@ -308,7 +262,7 @@ export function statusText(st, changed = null, baseLine = null, lastStage = '') 
   }
   const names = Object.keys(st.decl.stages)
   if (names.length) {
-    for (const n of names) lines.push(`- ${n}: ${st.decl.stages[n].prompt}${st.decl.stages[n].check ? ' · check' : ''}`)
+    for (const n of names) lines.push(`- ${n}: ${st.decl.stages[n].prompt}`)
   } else {
     lines.push('.harness.json 에 decision_prompts 선언이 없어 켜져 있어도 아무 일도 하지 않습니다.')
     lines.push(`선언 형식 (stage: ${STAGES.join(' | ')}): ${DECL_SHAPE}`)
@@ -320,10 +274,10 @@ export function statusText(st, changed = null, baseLine = null, lastStage = '') 
 }
 
 // The module's session state: `root` (the checkout's top folder) and `statePath` (the switch file) once
-// located, the cached switch and declaration, the in-flight locate, whether a side check runs now, and the
-// input baseline the typed command took (`{ hashes, stages }`, or null).
+// located, the cached switch and declaration, the in-flight locate, and the input baseline the typed command
+// took (`{ hashes, stages }`, or null).
 export function newState() {
-  return { root: null, statePath: null, on: false, decl: { stages: {}, problems: [] }, located: null, checking: false, baseline: null }
+  return { root: null, statePath: null, on: false, decl: { stages: {}, problems: [] }, located: null, baseline: null }
 }
 
 export async function sha256Hex(text) {
@@ -349,7 +303,7 @@ export function withheldText(stage, changed) {
   const why = changed === null
     ? 'nobody typed /ywr-harness:auto on in this session, so the session has no baseline of its inputs'
     : `${changed.join(', ')} changed after /ywr-harness:auto on was typed in this session`
-  return `ywr-harness withheld the ${stage} decision prompt and its side check: ${why} (ywr-harness ADR 0176). ` +
+  return `ywr-harness withheld the ${stage} decision prompt: ${why} (ywr-harness ADR 0176). ` +
     'Go on without it, and tell the person in your report.'
 }
 
@@ -432,22 +386,22 @@ function withhold(stage, changed) {
   return [withheldText(stage, changed)]
 }
 
-// The stage's texts for the model: the static prompt, then the side-check answer when declared. [] when the
-// switch is off, the stage is undeclared now and at the baseline, or its prompt file cannot be read. The
-// withheld line alone when the session has no baseline or an input changed (ywr-harness ADR 0176). While the switch is
-// on, the stage is logged once its work is done (ywr-harness ADR 0180).
-async function stageTexts($, st, stage, e, r) {
+// The stage's texts for the model: the declared prompt. [] when the switch is off, the stage is undeclared now
+// and at the baseline, or its prompt file cannot be read. The withheld line alone when the session has no
+// baseline or an input changed (ywr-harness ADR 0176). While the switch is on, the stage is logged once its work
+// is done (ywr-harness ADR 0180).
+async function stageTexts($, st, stage) {
   const t0 = Date.now()
   try { st.on = parseSwitch(await $.fs.read(st.statePath)) } catch { st.on = false }
   if (!st.on) return []
-  const rec = { outcome: null, check: 'off' }
-  const texts = await stageWork($, st, stage, e, r, rec)
+  const rec = { outcome: null }
+  const texts = await stageWork($, st, stage, rec)
   await logStage($, st, stage, rec, Date.now() - t0)
   return texts
 }
 
-// The stage's work; `rec` takes the outcome and the side-check result for the log.
-async function stageWork($, st, stage, e, r, rec) {
+// The stage's work; `rec` takes the outcome for the log.
+async function stageWork($, st, stage, rec) {
   const { texts: inputs, decl } = await readInputs($, st)
   st.decl = decl
   const entry = decl.stages[stage]
@@ -463,31 +417,8 @@ async function stageWork($, st, stage, e, r, rec) {
   }
   if (!entry) { rec.outcome = 'undeclared'; return [] }
   if (inputs[entry.prompt] === null) { rec.outcome = 'unreadable'; return [] }
-  const promptText = inputs[entry.prompt]
-  const texts = [contextText(stage, entry.prompt, promptText)]
-  if (entry.check && st.checking) rec.check = 'busy'
-  else if (entry.check) {
-    st.checking = true
-    rec.check = 'timeout'   // until an answer comes back: no answer in the wait, or a failed call
-    try {
-      // the call carries its own timeout; the race bounds a host that ignores it, and its timer is
-      // aborted once the call settles, so no 30 s timer outlives the stage
-      const stop = new AbortController()
-      // started inside a promise, so a call that throws at once lands in the same `.catch` as a rejection
-      const call = Promise.resolve().then(() => $.model.complete({
-        model: CHECK_MODEL, effort: CHECK_EFFORT, maxTokens: CHECK_MAX_TOKENS, timeoutMs: CHECK_WAIT_MS,
-        prompt: checkPrompt(stage, promptText, stageData(stage, e, r)),
-      })).catch(() => null)
-      const timeout = $.clock.sleep(CHECK_WAIT_MS, { signal: stop.signal }).then(() => null, () => null)
-      let raw
-      try { raw = await Promise.race([call, timeout]) } finally { stop.abort() }
-      const answer = answerText(stage, raw)
-      rec.check = answer ? 'answer' : repliedNothing(raw) ? 'none' : 'timeout'
-      if (answer) texts.push(answer)
-    } finally { st.checking = false }
-  }
   rec.outcome = 'added'
-  return texts
+  return [contextText(stage, entry.prompt, inputs[entry.prompt])]
 }
 
 // One line in the stage log. The log is a measurement aid: a failed read or write changes nothing else.
@@ -503,7 +434,7 @@ async function logStage($, st, stage, rec, ms) {
       try { there = await $.fs.exists(path) } catch { /* unknown: keep the log */ }
       if (there) return
     }
-    const line = stageLine({ at: new Date().toISOString(), stage, outcome: rec.outcome, check: rec.check, ms })
+    const line = stageLine({ at: new Date().toISOString(), stage, outcome: rec.outcome, ms })
     await $.fs.write(path, ringAppend(text, line))
   } catch { /* the stage goes on without its line */ }
 }
@@ -557,7 +488,7 @@ export function register(on) {
     if (!r || r.deny !== undefined) return r
     // the tool has run: a failure past this point keeps its result and adds nothing
     let texts = []
-    try { texts = await stageTexts($, st, stage, e, r) } catch { texts = [] }
+    try { texts = await stageTexts($, st, stage) } catch { texts = [] }
     return texts.length ? { ...r, context: [...(r.context || []), ...texts] } : r
   })
 

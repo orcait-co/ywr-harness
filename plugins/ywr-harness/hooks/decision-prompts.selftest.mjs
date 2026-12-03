@@ -3,12 +3,13 @@
 //
 // CI has no claude CLI, so the module is driven here under plain node with a FAKE engine: a fake `on`
 // captures the hooks, a fake `$` answers process.run (git rev-parse) / session.cwd / fs.read / fs.write over an
-// in-memory map / model.complete / clock.sleep / ui.toast (a trap that counts, ADR 0202), and each `next` is a
-// stub whose result the hook must hand back untouched where the module has nothing to add.
+// in-memory map. `$.model.complete`, `$.model.fork`, `$.clock.sleep` and `$.ui.toast` are traps that count: the
+// module calls none of them (ADR 0289, ADR 0202). Each `next` is a stub whose result the hook must hand back
+// untouched where the module has nothing to add.
 // This suite proves the contract the host cannot check for us:
 //   - The pure half is right: the prompt-path and declaration parsers, the switch parser, the two stage
-//     detectors, the stage data and its cut, the side-check answer's NONE rule, the edit-guard path match
-//     and the status text.
+//     detectors, the edit-guard path match and the status text. A `check` key in a declaration keeps its
+//     stage and adds one problem line, because ADR 0289 retired the side check.
 //   - The review-start stage fires on a main-loop Skill call of the built-in code-review (ADR 0215) and
 //     on nothing else. A declaration of the retired review-digest stage gets a problem line that names
 //     review-start.
@@ -16,10 +17,9 @@
 //     session.append, session.start, classic.* or skill.prompt (the built-in guard skips those for a
 //     user-tier plugin, ADR 0175).
 //   - A switch that is off, an undeclared stage, a missing prompt file, a deny from `next`, a call with an
-//     `agentId` and a checkout without git all leave the stage untouched, start no side check and never
-//     call $.model.fork. A switch that is on adds the static prompt and then the side check's answer to
-//     the stage's context, one side check at a time. A NONE answer, a timeout or a rejection never costs
-//     the static prompt.
+//     `agentId` and a checkout without git all leave the stage untouched and call no model. A switch that
+//     is on adds the declared prompt to the stage's context and calls no model, also for a declaration that
+//     still holds `check: true`.
 //   - An Edit, Write or NotebookEdit of `.harness.json` or a declared prompt file is denied while the
 //     switch is on and passes otherwise.
 //   - A stage runs only with the input baseline that the typed `on` took in this session (ADR 0176). No
@@ -27,19 +27,18 @@
 //     no toast. The stage uses the same read it hashed.
 //   - `/ywr-harness:auto on|off|status` writes the state file or nothing, as the argument says.
 //   - The stage log (ADR 0180) gets one JSON line per detected stage while the switch is on, with each
-//     outcome and side-check result, capped at 200 lines. It is never written or read with the switch
-//     off, and a failed write or read never costs the stage. `status` prints the last line and, with no
-//     declaration, the declaration shape and the harness-init hint.
+//     outcome, capped at 200 lines. It is never written or read with the switch off, and a failed write
+//     or read never costs the stage. `status` prints the last line, also an older line that carries
+//     `check`, and, with no declaration, the declaration shape and the harness-init hint.
 //   - The subagent deny (ADR 0201) refuses a Skill call of ywr-harness:slice-close that carries an
 //     agentId, with the switch on or off, and reads no file, runs no git call and shows no toast. A
 //     main-loop call of it reaches next untouched.
-//   - No stage and no side-check answer calls $.ui.toast (ADR 0202).
+//   - No stage calls $.ui.toast (ADR 0202).
 //   - The entry `mods.mjs` registers these hooks beside the others.
 // It cannot prove the engine's own event shapes (the Skill call, the `--tree` result), that the guard
-// lets the hooks run, that a real `$.model.complete` answers as the fake does and honours its request
-// fields (model, effort, max tokens, timeout), or that the host answers a plugin skill command through
-// `command.run`. Those are `claude plugin validate`'s and the live `--plugin-dir` run's (spec 0012
-// section 3 Mods row). `claude plugin test` stays a local habit.
+// lets the hooks run, or that the host answers a plugin skill command through `command.run`. Those are
+// `claude plugin validate`'s and the live `--plugin-dir` run's (spec 0012 section 3 Mods row).
+// `claude plugin test` stays a local habit.
 //
 // The suite imports the module under test directly, and each check registers one node:test case. The
 // four checks with no case ID are named `K1` to `K4` + a name, so the parity check of ADR 0227
@@ -73,13 +72,15 @@ const CUT = n => `\n[... cut at ${n} characters]`
 // Pure half
 // ---------------------------------------------------------------------------------------------
 
-eq('K1 constants: command, stages, review skill, state file, wait, caps, tool sets',
-  [M.COMMAND, M.STAGES, M.REVIEW_SKILL, M.STATE_REL, M.CHECK_WAIT_MS, M.PROMPT_MAX, M.DATA_MAX, M.SHELL_TOOLS, M.EDIT_TOOLS],
-  ['ywr-harness:auto', ['review-start', 'ready-report'], 'code-review', 'ywr-harness/auto.json', 30000, 16000, 6000, ['Bash', 'PowerShell'], ['Edit', 'Write', 'NotebookEdit']])
+eq('K1 constants: command, stages, review skill, state file, prompt cap, tool sets',
+  [M.COMMAND, M.STAGES, M.REVIEW_SKILL, M.STATE_REL, M.PROMPT_MAX, M.SHELL_TOOLS, M.EDIT_TOOLS],
+  ['ywr-harness:auto', ['review-start', 'ready-report'], 'code-review', 'ywr-harness/auto.json', 16000, ['Bash', 'PowerShell'], ['Edit', 'Write', 'NotebookEdit']])
 eq('K2 constants: slice-close and the retired review-digest are not stages', [M.STAGES.includes('slice-close'), M.STAGES.includes('review-digest')], [false, false])
 eq('K3 constants: the review workflow name, the digest marks and doors and the digest-row helpers are gone (ADR 0215)',
   [M.REVIEW_WORKFLOW, M.DIGEST_MARKS, M.DIGEST_DOORS, M.isDigestRow, M.digestLine, M.appendToRow, M.rowText], [undefined, undefined, undefined, undefined, undefined, undefined, undefined])
-eq('K4 constants: the side check runs on the sonnet alias at effort low with a 1024-token cap (ywr-harness ADR 0189)', [M.CHECK_MODEL, M.CHECK_EFFORT, M.CHECK_MAX_TOKENS], ['sonnet', 'low', 1024])
+eq('K4 constants: the side check is gone (ADR 0289): no result set, wait, model, effort or token cap, no stage-data cap, no frame, no stage-data, prompt, answer or empty-reply helper',
+  [M.CHECKS, M.CHECK_WAIT_MS, M.CHECK_MODEL, M.CHECK_EFFORT, M.CHECK_MAX_TOKENS, M.DATA_MAX, M.FRAME, M.stageData, M.checkPrompt, M.answerText, M.repliedNothing],
+  [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
 
 // SP: safePromptPath
 eq('SP1 safePromptPath: a repo-relative .md path comes back as is; a single segment is fine',
@@ -115,22 +116,23 @@ eq('PD2 parseDecl: a decision_prompts that is not an object is one problem and n
   const bad = M.parseDecl({ decision_prompts: { 'review-start': 'a.md', 'ready-report': null } })
   const bad2 = M.parseDecl({ decision_prompts: { 'review-start': ['a.md'] } })
   eq('PD5 parseDecl: an entry that is not an object (string, null, array) is dropped, one problem each',
-    [bad.stages, bad2.stages, bad.problems.length + bad2.problems.length, [...bad.problems, ...bad2.problems].every(p => p.includes('expected an object with prompt and check'))], [{}, {}, 3, true])
+    [bad.stages, bad2.stages, bad.problems.length + bad2.problems.length, [...bad.problems, ...bad2.problems].every(p => p.includes('expected an object with prompt \u2014 ignored'))], [{}, {}, 3, true])
   const bp = M.parseDecl({ decision_prompts: { 'review-start': { prompt: '../a.md' }, 'ready-report': { prompt: 'a.txt' } } })
   const bp2 = M.parseDecl({ decision_prompts: { 'review-start': { check: true } } })
   eq('PD6 parseDecl: a bad or absent prompt drops the entry, one problem each naming the prompt key',
     [bp.stages, bp2.stages, bp.problems.length + bp2.problems.length, [...bp.problems, ...bp2.problems].every(p => p.includes('.prompt: expected a repo-relative .md path'))], [{}, {}, 3, true])
   const bf = M.parseDecl({ decision_prompts: { 'ready-report': { prompt: 'a.md', check: 'yes' }, 'review-start': { prompt: 'b.md', check: 1 } } })
   const bf2 = M.parseDecl({ decision_prompts: { 'review-start': { prompt: 'c.md', check: null } } })
-  eq('PD7 parseDecl: a check that is not a boolean drops the entry (a string, a number and null alike)',
-    [bf.stages, bf2.stages, bf.problems.length + bf2.problems.length, [...bf.problems, ...bf2.problems].every(p => p.includes('.check: expected true or false'))], [{}, {}, 3, true])
+  eq('PD7 parseDecl: a check that is not false keeps the entry and adds one problem that says the side check is retired by ADR 0289 (a string, a number and null alike)',
+    [bf.stages, bf2.stages, bf.problems.length + bf2.problems.length, [...bf.problems, ...bf2.problems].every(p => p.includes('.check: the side check is retired (ywr-harness ADR 0289)'))],
+    [{ 'ready-report': { prompt: 'a.md' }, 'review-start': { prompt: 'b.md' } }, { 'review-start': { prompt: 'c.md' } }, 3, true])
   const ex = M.parseDecl({ decision_prompts: { 'ready-report': { prompt: 'a.md', check: true, note: 1, why: 2 } } })
-  eq('PD8 parseDecl: an unknown extra key warns (naming each) but the entry is kept',
-    [ex.stages, ex.problems.length, ex.problems[0].includes('unknown key note, why ignored')], [{ 'ready-report': { prompt: 'a.md', check: true } }, 1, true])
-  const fd = M.parseDecl({ decision_prompts: { 'review-start': { prompt: 'a.md' }, 'ready-report': { prompt: 'c.md', check: true } } })
-  const fd2 = M.parseDecl({ decision_prompts: { 'review-start': { prompt: 'b.md', check: false } } })
-  eq('PD9 parseDecl: check defaults to false; false stays false; true stays true; no problem',
-    [fd.stages, fd2.stages, fd.problems, fd2.problems], [{ 'review-start': { prompt: 'a.md', check: false }, 'ready-report': { prompt: 'c.md', check: true } }, { 'review-start': { prompt: 'b.md', check: false } }, [], []])
+  eq('PD8 parseDecl: a check true adds its retired line, an unknown extra key warns (naming each) beside it, and the entry is kept with its prompt only',
+    [ex.stages, ex.problems.length, ex.problems[0].includes('.check: the side check is retired'), ex.problems[1].includes('unknown key note, why ignored (known: prompt)')], [{ 'ready-report': { prompt: 'a.md' } }, 2, true, true])
+  const fd = M.parseDecl({ decision_prompts: { 'review-start': { prompt: 'a.md' }, 'ready-report': { prompt: 'c.md', check: false } } })
+  const fd2 = M.parseDecl({ decision_prompts: { 'review-start': { prompt: 'b.md', check: true } } })
+  eq('PD9 parseDecl: no check and check false are alike and add no problem; check true gives the same stage and one problem; no stage entry holds a check field',
+    [fd.stages, fd.problems, fd2.stages, fd2.problems.length], [{ 'review-start': { prompt: 'a.md' }, 'ready-report': { prompt: 'c.md' } }, [], { 'review-start': { prompt: 'b.md' } }, 1])
   const mix = M.parseDecl({ decision_prompts: { 'ready-report': { prompt: 'c.md' }, 'bogus': { prompt: 'x.md' } } })
   eq('PD10 parseDecl: a bad entry never turns another stage off or on', [Object.keys(mix.stages), mix.problems.length], [['ready-report'], 1])
   const rd = M.parseDecl({ decision_prompts: { 'review-digest': { prompt: 'docs/prompts/review-digest.md', check: true }, 'review-start': { prompt: 'a.md' } } })
@@ -177,54 +179,12 @@ eq('ST4 stageOfToolCall: a call with an agentId never starts a stage (even an em
   [M.stageOfToolCall({ tool: 'Skill', skill: 'code-review', agentId: 'a1' }), M.stageOfToolCall({ tool: 'Skill', skill: 'code-review', agentId: '' }), M.stageOfToolCall({ tool: 'Bash', command: GATES, agentId: 'a1' }), M.stageOfToolCall({ tool: 'Bash', command: GATES, agentId: '' }), M.stageOfToolCall(null), M.stageOfToolCall(undefined)],
   [null, null, null, null, null, null])
 
-// SD: stageData
-{
-  const e = { tool: 'Skill', skill: 'code-review', args: 'high' }
-  eq('SD1 stageData review-start: the Skill call\'s args (the review level) as the trimmed string; an args that is not a string reads as JSON; no args, null args and no event read as empty',
-    [M.stageData('review-start', e, null), M.stageData('review-start', { ...e, args: '  medium \n' }, null), M.stageData('review-start', { ...e, args: { level: 'high' } }, null), M.stageData('review-start', { tool: 'Skill', skill: 'code-review' }, null), M.stageData('review-start', { ...e, args: null }, null), M.stageData('review-start', null, null)],
-    ['high', 'medium', '{"level":"high"}', '', '', ''])
-  eq('SD2 stageData: the retired review-digest stage reads nothing', [M.stageData('review-digest', { tool: 'Skill', skill: 'code-review', args: 'high' }, { text: 'x' }), M.stageData('review-digest', null, null)], ['', ''])
-  eq('SD3 stageData ready-report: the result\'s text; a non-string text, a null result and an unknown stage give empty',
-    [M.stageData('ready-report', {}, { text: 'tree: abc' }), M.stageData('ready-report', {}, { text: 5 }), M.stageData('ready-report', {}, null), M.stageData('slice-close', {}, { text: 'x' }), M.stageData('nope', {}, { text: 'x' })], ['tree: abc', '', '', '', ''])
-  const exact = 'x'.repeat(M.DATA_MAX), over = 'x'.repeat(M.DATA_MAX + 50)
-  eq('SD4 stageData: exactly DATA_MAX characters pass; more are cut at DATA_MAX with the cut marker',
-    [M.stageData('ready-report', {}, { text: exact }) === exact, M.stageData('ready-report', {}, { text: over }) === 'x'.repeat(M.DATA_MAX) + CUT(M.DATA_MAX), M.stageData('review-start', { args: { v: over } }, null).endsWith(CUT(M.DATA_MAX)), M.stageData('review-start', { args: over }, null) === 'x'.repeat(M.DATA_MAX) + CUT(M.DATA_MAX)],
-    [true, true, true, true])
-  const circ = { tool: 'Skill', skill: 'code-review' }; circ.args = circ
-  eq('SD5 stageData review-start: arguments that cannot be serialized give empty, never a throw', M.stageData('review-start', circ, null), '')
-}
+// CT: contextText
+eq('CT1 contextText: names the stage and the path, then the prompt; a long prompt is cut at PROMPT_MAX',
+  [M.contextText('review-start', 'docs/p.md', 'BODY'), M.contextText('review-start', 'docs/p.md', 'z'.repeat(M.PROMPT_MAX + 1)).endsWith('z'.repeat(M.PROMPT_MAX) + CUT(M.PROMPT_MAX))],
+  ['ywr-harness decision prompt for the review-start stage (from docs/p.md, declared in .harness.json):\nBODY', true])
 
-// FP / CT: checkPrompt, contextText
-{
-  const fp = M.checkPrompt('ready-report', 'PROMPT BODY', 'DATA')
-  eq('FP1 checkPrompt: the frame, then the stage, the repository prompt and the stage data',
-    [fp.startsWith(M.FRAME), fp.includes('## Stage\nready-report'), fp.includes('## Repository prompt\nPROMPT BODY'), fp.endsWith('## Stage data\nDATA')], [true, true, true, true])
-  eq('FP2 checkPrompt: empty data reads (none); a prompt past PROMPT_MAX is cut there',
-    [M.checkPrompt('review-start', 'p', '').endsWith('## Stage data\n(none)'), M.checkPrompt('review-start', 'y'.repeat(M.PROMPT_MAX + 5), 'd').includes('y'.repeat(M.PROMPT_MAX) + CUT(M.PROMPT_MAX) + '\n\n## Stage data')], [true, true])
-  eq('FP3 FRAME: tells the side check it sees only the repository prompt and the stage data, not the conversation, and answers NONE for nothing to say',
-    [M.FRAME.includes('not the conversation'), M.FRAME.includes('exactly NONE'), M.FRAME.includes('Do not call any tool')], [true, true, false])
-  eq('CT1 contextText: names the stage and the path, then the prompt; a long prompt is cut at PROMPT_MAX',
-    [M.contextText('review-start', 'docs/p.md', 'BODY'), M.contextText('review-start', 'docs/p.md', 'z'.repeat(M.PROMPT_MAX + 1)).endsWith('z'.repeat(M.PROMPT_MAX) + CUT(M.PROMPT_MAX))],
-    ['ywr-harness decision prompt for the review-start stage (from docs/p.md, declared in .harness.json):\nBODY', true])
-}
-
-// AN: answerText
-eq('AN1 answerText: NONE in any case, with a period, with spaces, an empty or blank answer, isAnswered false or missing, a non-string text and null are null',
-  [{ isAnswered: true, text: 'NONE' }, { isAnswered: true, text: 'none.' }, { isAnswered: true, text: '  None  \n' }, { isAnswered: true, text: '' }, { isAnswered: true, text: ' \n ' }, { isAnswered: false, text: 'Check x' }, { text: 'Check x' }, { isAnswered: true, text: 5 }, { isAnswered: 'true', text: 'Check x' }, null, undefined].map(r => M.answerText('ready-report', r)),
-  [null, null, null, null, null, null, null, null, null, null, null])
-{
-  const a = M.answerText('review-start', { isAnswered: true, text: '  Check the level of the review.  ' })
-  eq('AN2 answerText: a real answer reads as a side-check text that names the stage, says it is a separate model call and holds the trimmed answer',
-    [a.includes('at the review-start stage'), a.includes('a separate model call'), a.endsWith(':\nCheck the level of the review.')], [true, true, true])
-  eq('AN3 answerText: an answer that only STARTS with NONE is an answer; one past DATA_MAX is cut',
-    [M.answerText('ready-report', { isAnswered: true, text: 'NONE of the gates ran' }) !== null, M.answerText('ready-report', { isAnswered: true, text: 'q'.repeat(M.DATA_MAX + 9) }).endsWith('q'.repeat(M.DATA_MAX) + CUT(M.DATA_MAX))], [true, true])
-}
-
-// AB / NP: isAbsolute, normPath
-eq('RN1 repliedNothing: NONE, a blank text and the host empty-reply are true; a real answer, other failures and null are false',
-  [{ isAnswered: true, text: 'NONE' }, { isAnswered: true, text: ' none. ' }, { isAnswered: true, text: '' }, { isAnswered: false, reason: 'empty-reply' },
-    { isAnswered: true, text: 'Check x' }, { isAnswered: false, reason: 'api-error' }, { isAnswered: false, reason: 'aborted' }, { isAnswered: true, text: 5 }, null].map(r => M.repliedNothing(r)),
-  [true, true, true, true, false, false, false, false, false])
+// AB: isAbsolute
 eq('AB1 isAbsolute: a drive path (both slashes), a rooted path and a UNC-style start are absolute; relative, a bare drive, empty, null are not',
   ['C:\\x', 'c:/x', '/x', '\\x', '\\\\srv\\s', 'x/y', '.git/x', 'C:x', '', null, undefined].map(p => M.isAbsolute(p)),
   [true, true, true, true, true, false, false, false, false, false, false])
@@ -242,7 +202,7 @@ eq('CP3 canonPath: a relative path is joined to cwd first (either slash, trailin
 // ET: editTarget
 {
   const st = { root: 'C:/repo', statePath: 'C:/repo/.git/ywr-harness/auto.json', on: true,
-    decl: { stages: { 'ready-report': { prompt: 'docs/prompts/ready.md', check: false }, 'review-start': { prompt: 'Docs/Review.md', check: true } }, problems: [] } }
+    decl: { stages: { 'ready-report': { prompt: 'docs/prompts/ready.md' }, 'review-start': { prompt: 'Docs/Review.md' } }, problems: [] } }
   const et = (target, tool = 'Edit', over = {}, cwd) => M.editTarget({ tool, file_path: target }, { ...st, ...over }, cwd)
   eq('ET1 editTarget: the absolute .harness.json and each declared prompt under the root are inputs; the switch file is the state',
     [et('C:/repo/.harness.json'), et('C:/repo/docs/prompts/ready.md'), et('C:/repo/Docs/Review.md'), et('C:/repo/.git/ywr-harness/auto.json')], ['input', 'input', 'input', 'state'])
@@ -280,12 +240,12 @@ eq('CP3 canonPath: a relative path is joined to cwd first (either slash, trailin
 
 // SX: statusText
 {
-  const base = { root: 'C:/repo', statePath: 'C:/repo/.git/ywr-harness/auto.json', on: true, baseline: { hashes: { '.harness.json': 'h' }, stages: [] }, decl: { stages: { 'ready-report': { prompt: 'docs/p.md', check: true }, 'review-start': { prompt: 'docs/q.md', check: false } }, problems: [] } }
+  const base = { root: 'C:/repo', statePath: 'C:/repo/.git/ywr-harness/auto.json', on: true, baseline: { hashes: { '.harness.json': 'h' }, stages: [] }, decl: { stages: { 'ready-report': { prompt: 'docs/p.md' }, 'review-start': { prompt: 'docs/q.md' } }, problems: [] } }
   eq('SX1 statusText: no root gives the one Korean not-a-git-checkout line (mentions git)', [M.statusText({ root: null, decl: { stages: {}, problems: [] } }).includes('\n'), HANGUL.test(M.statusText({ root: null, decl: { stages: {}, problems: [] } })), M.statusText({ root: null, decl: { stages: {}, problems: [] } }).includes('git')], [false, true, true])
   const on = M.statusText(base).split('\n'), off = M.statusText({ ...base, on: false }).split('\n')
   eq('SX2 statusText: the first line says on or off (Korean) and names the state file; off differs from on',
     [on[0].includes(K_ON), on[0].includes(K_OFF), on[0].includes(base.statePath), off[0].includes(K_OFF), off[0].includes(K_ON)], [true, false, true, true, false])
-  eq('SX3 statusText: on, one baseline line, then one line per declared stage with its prompt; a check stage ends with the check tag; off has no baseline line', [on.slice(2), on.length, off.length], [['- ready-report: docs/p.md \u00b7 check', '- review-start: docs/q.md'], 4, 3])
+  eq('SX3 statusText: on, one baseline line, then one line per declared stage with its prompt and no tag; off has no baseline line', [on.slice(2), on.length, off.length], [['- ready-report: docs/p.md', '- review-start: docs/q.md'], 4, 3])
   const none = M.statusText({ ...base, decl: { stages: {}, problems: [] } }).split('\n')
   eq('SX4 statusText: no declaration gives the line that names decision_prompts, then the declaration shape and the harness-init line (ADR 0180)', [none.length, none[2].includes('decision_prompts'), HANGUL.test(none[2])], [5, true, true])
   const prob = M.statusText({ ...base, decl: { stages: {}, problems: ['first problem', 'second problem'] } }).split('\n')
@@ -298,7 +258,7 @@ eq('CP3 canonPath: a relative path is joined to cwd first (either slash, trailin
     [noBase.includes('/ywr-harness:auto on'), HANGUL.test(noBase), match.includes('1'), match.includes('/ywr-harness:auto'), moved.includes('.harness.json, docs/p.md'), moved.includes('/ywr-harness:auto on'), new Set([noBase, match, moved]).size],
     [true, true, true, false, true, true, 3])
 }
-eq('NS1 newState: no root, switch off, empty declaration, nothing located, no check, no baseline', M.newState(), { root: null, statePath: null, on: false, decl: { stages: {}, problems: [] }, located: null, checking: false, baseline: null })
+eq('NS1 newState: no root, switch off, empty declaration, nothing located, no baseline', M.newState(), { root: null, statePath: null, on: false, decl: { stages: {}, problems: [] }, located: null, baseline: null })
 
 // BH: the input baseline's pure half (ADR 0176)
 eq('BH1 sha256Hex: the FIPS 180-2 vector for "abc", and the empty string', [await M.sha256Hex('abc'), await M.sha256Hex('')],
@@ -340,7 +300,7 @@ function capture(registerFn) {
 // A fake engine `$`
 // ---------------------------------------------------------------------------------------------
 
-// every engine's call log, so one case can prove that no engine ever saw a `$.model.fork` call
+// every engine's call log, so one case can prove that no engine ever saw a model call
 const ALL_CALLS = []
 const ROOT = 'C:/repo'
 const STATE = 'C:/repo/.git/ywr-harness/auto.json'
@@ -348,19 +308,18 @@ const PROMPT = 'docs/prompts/ready.md'
 const BODY = 'Before you close: name the gates that ran.'
 const ON = '{"on":true}'
 const declOf = (stages, extra = {}) => JSON.stringify({ decision_prompts: stages, ...extra })
-const ALL_CHECK = declOf({ 'review-start': { prompt: PROMPT, check: true }, 'ready-report': { prompt: PROMPT, check: true } })
 const ALL_STATIC = declOf({ 'review-start': { prompt: PROMPT }, 'ready-report': { prompt: PROMPT } })
+// a repository that still declares the retired `check: true` (ADR 0289)
+const ALL_LEGACY = declOf({ 'review-start': { prompt: PROMPT, check: true }, 'ready-report': { prompt: PROMPT, check: true } })
 // `files`: path -> text (the in-memory fs); a path not in it makes fs.read reject.
 // `git`: 'ok' answers toplevel + an absolute git path; 'relative' answers the git path relative to the cwd;
 // 'reject' rejects; 'exit' exits non-zero; 'flaky' exits non-zero on the first call only and answers as 'ok' after; 'one-line' prints one line only; 'hold' answers when `gate()` is called.
-// `complete`: function(request) -> promise of { isAnswered, text } (`$.model.complete`; `$.model.fork` is a trap that counts). `sleep`: 'abort' pends until its signal aborts, 'now' resolves at once.
+// `$.model.complete`, `$.model.fork`, `$.clock.sleep` and `$.ui.toast` are traps that count: the module calls none of them.
 // `armed` (default: a git that answers) makes the first stage helper type `/ywr-harness:auto on` first, as a person does,
 // then put the switch file back as the case set it and clear the call log, so a case sees its stage alone.
-// `$.ui.toast` is a trap that counts: the module never calls it (ADR 0202).
-function fakeEngine({ files = {}, git = 'ok', complete = null, sleep = 'abort', writeThrows = false, cwd = 'C:/repo/', cwdThrows = false, armed = git === 'ok' || git === 'relative' } = {}) {
+function fakeEngine({ files = {}, git = 'ok', writeThrows = false, cwd = 'C:/repo/', cwdThrows = false, armed = git === 'ok' || git === 'relative' } = {}) {
   const fs = new Map(Object.entries(files))
-  const calls = { run: [], runOpts: [], read: [], write: [], req: [], checks: [], forked: 0, toast: [], sleep: [], signals: [], cwd: 0 }
-  const mode = { sleep }   // flip `mode.sleep` between calls
+  const calls = { run: [], runOpts: [], read: [], write: [], req: [], forked: 0, toast: [], sleep: [], cwd: 0 }
   let release
   const held = new Promise(res => { release = res })
   const $ = {
@@ -383,17 +342,10 @@ function fakeEngine({ files = {}, git = 'ok', complete = null, sleep = 'abort', 
       exists: async p => fs.has(p),
     },
     model: {
-      complete: req => { calls.req.push(req); calls.checks.push(req.prompt); return complete(req) },
+      complete: req => { calls.req.push(req); return Promise.reject(new Error('the module must not call $.model.complete')) },
       fork: () => { calls.forked++; return Promise.reject(new Error('the module must not call $.model.fork')) },
     },
-    clock: {
-      sleep: (ms, opts) => {
-        calls.sleep.push(ms); calls.signals.push(opts && opts.signal)
-        if (mode.sleep === 'throw') throw new Error('no clock')
-        if (mode.sleep === 'now') return Promise.resolve()
-        return new Promise((res, rej) => { opts.signal.addEventListener('abort', () => rej(new Error('aborted'))) })
-      },
-    },
+    clock: { sleep: () => { calls.sleep.push(1); return Promise.reject(new Error('the module must not call $.clock.sleep')) } },
     ui: { toast: t => { calls.toast.push(t) } },
   }
   ALL_CALLS.push(calls)
@@ -407,14 +359,13 @@ function fakeEngine({ files = {}, git = 'ok', complete = null, sleep = 'abort', 
     const had = fs.has(STATE), prev = fs.get(STATE)
     await hook('command.run')($, { command: M.COMMAND, args: 'on' }, async () => { throw new Error('next must not be called') })
     if (had) fs.set(STATE, prev); else fs.delete(STATE)
-    for (const k of ['run', 'runOpts', 'read', 'write', 'req', 'checks', 'toast', 'sleep', 'signals']) calls[k].length = 0
+    for (const k of ['run', 'runOpts', 'read', 'write', 'req', 'toast', 'sleep']) calls[k].length = 0
     calls.cwd = 0
   }
-  return { $, calls, hook, hooks: C.hooks, fs, release, prompts, mode, arm }
+  return { $, calls, hook, hooks: C.hooks, fs, release, prompts, arm }
 }
 const SENT = { sentinel: 'next-result' }
 const nextWith = v => { const c = []; const fn = async e => { c.push(e); return v }; fn.calls = c; return fn }
-const answers = text => async () => ({ isAnswered: true, text })
 const turnEv = { reason: 'prompt' }
 const treeEv = { tool: 'PowerShell', command: GATES }
 const reviewEv = { tool: 'Skill', skill: 'code-review', args: 'high' }
@@ -422,7 +373,6 @@ const TREE_OUT = { text: 'tree: ' + 'a'.repeat(40) + ' \u00b7 HEAD' }
 const filesOn = (decl, extra = {}) => ({ [STATE]: ON, [ROOT + '/.harness.json']: decl, [ROOT + '/' + PROMPT]: BODY, ...extra })
 const toolCall = async (E, e, r = TREE_OUT) => { await E.arm(); const next = nextWith(r); return E.hook('tool.call')(E.$, e, next).then(v => ({ v, next })) }
 const STATIC_TEXT = stage => M.contextText(stage, PROMPT, BODY)
-const ANSWER = 'Check that the gate you ran covers the touched files.'
 const cmd = (E, args) => E.hook('command.run')(E.$, { command: 'ywr-harness:auto', args }, async () => { throw new Error('next must not be called') })
 
 // ---------------------------------------------------------------------------------------------
@@ -455,38 +405,40 @@ const cmd = (E, args) => E.hook('command.run')(E.$, { command: 'ywr-harness:auto
 // ---------------------------------------------------------------------------------------------
 
 // the switch is off: file absent, or on false
-for (const [id, files] of [['TC1', { [ROOT + '/.harness.json']: ALL_CHECK, [ROOT + '/' + PROMPT]: BODY }], ['TC2', filesOn(ALL_CHECK, { [STATE]: '{"on":false}' })]]) {
-  const E = fakeEngine({ files, complete: answers(ANSWER) })
+for (const [id, files] of [['TC1', { [ROOT + '/.harness.json']: ALL_STATIC, [ROOT + '/' + PROMPT]: BODY }], ['TC2', filesOn(ALL_STATIC, { [STATE]: '{"on":false}' })]]) {
+  const E = fakeEngine({ files })
   const { v, next } = await toolCall(E, treeEv)
-  eq(`${id} tool.call: switch off (${id === 'TC1' ? 'no state file' : 'on false'}) -> the very result of next, no context key, the prompt file never read, no check, no toast`,
-    [v === TREE_OUT, 'context' in v, next.calls.length, E.prompts(), E.calls.checks.length, E.calls.toast.length], [true, false, 1, 0, 0, 0])
+  eq(`${id} tool.call: switch off (${id === 'TC1' ? 'no state file' : 'on false'}) -> the very result of next, no context key, the prompt file never read, no model call, no toast`,
+    [v === TREE_OUT, 'context' in v, next.calls.length, E.prompts(), E.calls.req.length, E.calls.toast.length], [true, false, 1, 0, 0, 0])
 }
 {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(ALL_STATIC) })
   const { v, next } = await toolCall(E, treeEv)
-  eq('TC3 tool.call: switch on + declared ready-report with check: the result keeps its text and gets context [static prompt, check answer]',
-    [v.text, v.context, next.calls.length, next.calls[0] === treeEv], [TREE_OUT.text, [STATIC_TEXT('ready-report'), M.answerText('ready-report', { isAnswered: true, text: ANSWER })], 1, true])
-  eq('TC4 tool.call: $.model.complete was called once with exactly checkPrompt(stage, prompt text, stage data); the wait was the CHECK_WAIT_MS and its timer was aborted afterwards',
-    [E.calls.checks, E.calls.sleep, E.calls.signals[0].aborted], [[M.checkPrompt('ready-report', BODY, M.stageData('ready-report', treeEv, TREE_OUT))], [30000], true])
-  eq('TC4b tool.call: the request carries model, effort, maxTokens and timeoutMs from the exported constants, and a prompt that starts with FRAME and holds the prompt file text and the stage data; no other field',
-    [E.calls.req.length, Object.keys(E.calls.req[0]).sort(), E.calls.req[0].model, E.calls.req[0].effort, E.calls.req[0].maxTokens, E.calls.req[0].timeoutMs, E.calls.req[0].prompt.startsWith(M.FRAME), E.calls.req[0].prompt.includes(BODY), E.calls.req[0].prompt.includes(TREE_OUT.text)],
-    [1, ['effort', 'maxTokens', 'model', 'prompt', 'timeoutMs'], M.CHECK_MODEL, M.CHECK_EFFORT, M.CHECK_MAX_TOKENS, M.CHECK_WAIT_MS, true, true, true])
-  eq('TC5 tool.call: the check prompt holds the gate output the stage call printed (the check cannot see it otherwise)', E.calls.checks[0].includes(TREE_OUT.text), true)
-  eq('TC6 tool.call: the side-check answer reaches the model as context and calls no $.ui.toast (ADR 0202)', [E.calls.toast.length, v.context.length], [0, 2])
+  eq('TC3 tool.call: switch on + declared ready-report: the result keeps its text and gets context [the declared prompt]',
+    [v.text, v.context, next.calls.length, next.calls[0] === treeEv], [TREE_OUT.text, [STATIC_TEXT('ready-report')], 1, true])
+  eq('TC4 tool.call: the stage calls no model, no fork, no clock wait and no toast (ADR 0289, ADR 0202)', [E.calls.req.length, E.calls.forked, E.calls.sleep.length, E.calls.toast.length], [0, 0, 0, 0])
 }
 {
-  // the static prompt of the other two stages, and a Bash tree call
+  // a repository that still declares check: true gets the same context as one without it, and no model call
+  const E = fakeEngine({ files: filesOn(ALL_LEGACY) })
+  const rt = await toolCall(E, treeEv)
+  const rs = await toolCall(E, reviewEv, { text: 'started' })
+  eq('TC5 tool.call: a declaration with check true (the retired side check) gets the declared prompt alone at both stages; no model call, no fork, no clock wait, no toast',
+    [rt.v.context, rs.v.context, E.calls.req.length, E.calls.forked, E.calls.sleep.length, E.calls.toast.length], [[STATIC_TEXT('ready-report')], [STATIC_TEXT('review-start')], 0, 0, 0, 0])
+}
+{
+  // the static prompt of the other stage, and a Bash tree call
   const E = fakeEngine({ files: filesOn(ALL_STATIC) })
   const rs = await toolCall(E, reviewEv, { text: 'started' })
   const rb = await toolCall(E, { tool: 'Bash', command: 'cd x && ' + GATES }, TREE_OUT)
-  eq('TC7 tool.call: review-start (a Skill call of code-review) and a Bash ready-report each carry their own stage\'s static prompt',
+  eq('TC7 tool.call: review-start (a Skill call of code-review) and a Bash ready-report each carry their own stage\'s prompt',
     [rs.v.context, rb.v.context], [[STATIC_TEXT('review-start')], [STATIC_TEXT('ready-report')]])
 }
 {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(ALL_STATIC) })
   const { v } = await toolCall(E, reviewEv, { text: 'started', context: ['earlier note'] })
-  eq('TC8 tool.call: review-start with a check: the check prompt carries the review call\'s args (the level) as its stage data; the context the result already had stays first',
-    [v.context, E.calls.checks[0].endsWith('## Stage data\nhigh'), E.calls.checks[0].includes('## Stage\nreview-start')], [['earlier note', STATIC_TEXT('review-start'), M.answerText('review-start', { isAnswered: true, text: ANSWER })], true, true])
+  eq('TC8 tool.call: review-start keeps the context the result already had, first, and adds the declared prompt after it',
+    v.context, ['earlier note', STATIC_TEXT('review-start')])
 }
 {
   // the Skill detector at the hook: only a main-loop call of code-review is the stage
@@ -494,120 +446,70 @@ for (const [id, files] of [['TC1', { [ROOT + '/.harness.json']: ALL_CHECK, [ROOT
   const a = await toolCall(E, { tool: 'Skill', skill: 'ywr-harness:verify', args: 'high' }, { text: 'a' })
   const b = await toolCall(E, { tool: 'Skill', skill: 'ywr-harness:code-review', args: 'high' }, { text: 'b' })
   const c = await toolCall(E, { tool: 'Workflow', name: 'ywr-harness:adversarial-review', args: { scope: {} } }, { text: 'c' })
-  eq('TC8b tool.call: another skill, a plugin-prefixed code-review and the retired adversarial-review Workflow call are no stage: next\'s result as is, no prompt read, no check, no log',
-    [a.v.text, b.v.text, c.v.text, 'context' in a.v, 'context' in b.v, 'context' in c.v, E.prompts(), E.calls.checks.length, E.calls.write.length], ['a', 'b', 'c', false, false, false, 0, 0, 0])
-  const F = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  eq('TC8b tool.call: another skill, a plugin-prefixed code-review and the retired adversarial-review Workflow call are no stage: next\'s result as is, no prompt read, no model call, no log',
+    [a.v.text, b.v.text, c.v.text, 'context' in a.v, 'context' in b.v, 'context' in c.v, E.prompts(), E.calls.req.length, E.calls.write.length], ['a', 'b', 'c', false, false, false, 0, 0, 0])
+  const F = fakeEngine({ files: filesOn(ALL_STATIC) })
   const next = nextWith(SENT)
   const ev = { ...reviewEv, agentId: 'agent-1' }
   const v = await F.hook('tool.call')(F.$, ev, next)
-  eq('TC8c tool.call: a code-review Skill call with an agentId (a subagent) passes straight to next and starts no stage: no git, no read, no check',
-    [v === SENT, next.calls[0] === ev, F.calls.run.length, F.calls.read.length, F.calls.checks.length], [true, true, 0, 0, 0])
-  const G = fakeEngine({ files: filesOn(ALL_CHECK, { [STATE]: '{"on":false}' }), complete: answers(ANSWER) })
+  eq('TC8c tool.call: a code-review Skill call with an agentId (a subagent) passes straight to next and starts no stage: no git, no read, no model call',
+    [v === SENT, next.calls[0] === ev, F.calls.run.length, F.calls.read.length, F.calls.req.length], [true, true, 0, 0, 0])
+  const G = fakeEngine({ files: filesOn(ALL_STATIC, { [STATE]: '{"on":false}' }) })
   const g = await toolCall(G, { tool: 'Skill', skill: '/code-review', args: 'medium' }, { text: 'started' })
-  eq('TC8d tool.call: a code-review Skill call with the switch off is the very result of next: no context, no prompt read, no check', [g.v.text, 'context' in g.v, G.prompts(), G.calls.checks.length], ['started', false, 0, 0])
+  eq('TC8d tool.call: a code-review Skill call with the switch off is the very result of next: no context, no prompt read, no model call', [g.v.text, 'context' in g.v, G.prompts(), G.calls.req.length], ['started', false, 0, 0])
   const H = fakeEngine({ files: filesOn(ALL_STATIC) })
   const h = await toolCall(H, { tool: 'Skill', skill: ' /Code-Review ', args: 'xhigh' }, { text: 'started' })
   eq('TC8e tool.call: the leading-slash, upper-case, edge-spaced spelling of code-review is the stage too', h.v.context, [STATIC_TEXT('review-start')])
 }
 {
-  const E = fakeEngine({ files: filesOn(declOf({ 'ready-report': { prompt: PROMPT, check: false } })), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(declOf({ 'ready-report': { prompt: PROMPT, check: false } })) })
   const { v } = await toolCall(E, treeEv)
-  eq('TC9 tool.call: check false -> the static prompt alone; the check is never called; no sleep, no toast', [v.context, E.calls.checks.length, E.calls.sleep.length, E.calls.toast.length], [[STATIC_TEXT('ready-report')], 0, 0, 0])
+  eq('TC9 tool.call: check false -> the declared prompt alone; no model call, no clock wait, no toast', [v.context, E.calls.req.length, E.calls.sleep.length, E.calls.toast.length], [[STATIC_TEXT('ready-report')], 0, 0, 0])
 }
-for (const [id, text] of [['TC10', 'NONE'], ['TC11', 'none.'], ['TC12', '']]) {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(text) })
+{
+  const E = fakeEngine({ files: { [STATE]: ON, [ROOT + '/.harness.json']: ALL_STATIC } })
   const { v } = await toolCall(E, treeEv)
-  eq(`TC${id.slice(2)} tool.call: a check answer ${JSON.stringify(text)} adds nothing: the static prompt alone, no toast, the timer aborted`, [v.context, E.calls.checks.length, E.calls.toast.length, E.calls.signals[0].aborted], [[STATIC_TEXT('ready-report')], 1, 0, true])
+  eq('TC18 tool.call: a declared prompt file that cannot be read -> the result untouched, no context', [v === TREE_OUT, 'context' in v, E.calls.req.length], [true, false, 0])
 }
 {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: async () => ({ isAnswered: false, text: 'late' }) })
-  const { v } = await toolCall(E, treeEv)
-  eq('TC13 tool.call: a check that is not answered (isAnswered false) adds nothing', [v.context, E.calls.toast.length], [[STATIC_TEXT('ready-report')], 0])
-}
-{
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: () => new Promise(() => {}), sleep: 'now' })
-  const { v } = await toolCall(E, treeEv)
-  eq('TC14 tool.call: a check that never answers loses to the wait: the static prompt alone, the stage still returns, the timer signal aborted',
-    [v.context, v.text, E.calls.checks.length, E.calls.signals[0].aborted], [[STATIC_TEXT('ready-report')], TREE_OUT.text, 1, true])
-}
-{
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: async () => { throw new Error('check failed') } })
-  const before = unhandled
-  const { v } = await toolCall(E, treeEv); await tick()
-  eq('TC15 tool.call: a check that rejects adds nothing, nothing unhandled; the check flag resets so the next stage checks again',
-    [v.context, unhandled - before, E.calls.toast.length], [[STATIC_TEXT('ready-report')], 0, 0])
-  const again = await toolCall(E, treeEv)
-  eq('TC16 tool.call: after a failed check the next stage asks a check again', [again.v.context, E.calls.checks.length], [[STATIC_TEXT('ready-report')], 2])
-}
-{
-  // a $.model.complete that throws before it returns a promise (a host-side refusal) lands in the same catch
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: () => { throw new Error('refused at once') } })
-  const before = unhandled
-  const { v } = await toolCall(E, treeEv); await tick()
-  eq('TC16b tool.call: a check that throws synchronously adds nothing, nothing unhandled; the stage keeps its static prompt',
-    [v.context, unhandled - before, E.calls.toast.length], [[STATIC_TEXT('ready-report')], 0, 0])
-}
-{
-  const E = fakeEngine({ files: { [STATE]: ON, [ROOT + '/.harness.json']: ALL_CHECK }, complete: answers(ANSWER) })
-  const { v } = await toolCall(E, treeEv)
-  eq('TC18 tool.call: a declared prompt file that cannot be read -> the result untouched, no check', [v === TREE_OUT, 'context' in v, E.calls.checks.length], [true, false, 0])
-}
-{
-  const U = fakeEngine({ files: filesOn(declOf({ 'review-start': { prompt: PROMPT, check: true } })), complete: answers(ANSWER) })
+  const U = fakeEngine({ files: filesOn(declOf({ 'review-start': { prompt: PROMPT } })) })
   const a = await toolCall(U, treeEv)
-  const N = fakeEngine({ files: { [STATE]: ON, [ROOT + '/' + PROMPT]: BODY }, complete: answers(ANSWER) })
+  const N = fakeEngine({ files: { [STATE]: ON, [ROOT + '/' + PROMPT]: BODY } })
   const b = await toolCall(N, treeEv)
-  const J = fakeEngine({ files: filesOn('{ not json'), complete: answers(ANSWER) })
+  const J = fakeEngine({ files: filesOn('{ not json') })
   const c = await toolCall(J, treeEv)
-  const P = fakeEngine({ files: filesOn(declOf({ 'ready-report': { prompt: '../x.md', check: true } })), complete: answers(ANSWER) })
+  const P = fakeEngine({ files: filesOn(declOf({ 'ready-report': { prompt: '../x.md' } })) })
   const d = await toolCall(P, treeEv)
-  eq('TC19 tool.call: switch on but the stage undeclared, no .harness.json, an unparseable one, or a bad prompt path -> untouched, no check; only the other stage\'s declared prompt is read (the baseline covers every input), once',
-    [[a.v, b.v, c.v, d.v].every(x => x === TREE_OUT), U.prompts() - 1 + N.prompts() + J.prompts() + P.prompts(), U.calls.checks.length + N.calls.checks.length + J.calls.checks.length + P.calls.checks.length], [true, 0, 0])
+  eq('TC19 tool.call: switch on but the stage undeclared, no .harness.json, an unparseable one, or a bad prompt path -> untouched; only the other stage\'s declared prompt is read (the baseline covers every input), once',
+    [[a.v, b.v, c.v, d.v].every(x => x === TREE_OUT), U.prompts() - 1 + N.prompts() + J.prompts() + P.prompts(), U.calls.req.length + N.calls.req.length + J.calls.req.length + P.calls.req.length], [true, 0, 0])
 }
 for (const [id, res] of [['TC20', { deny: 'blocked by a rule' }], ['TC21', null], ['TC22', undefined]]) {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(ALL_STATIC) })
   const next = nextWith(res)   // not toolCall(): its default result would replace an undefined one
   const v = await E.hook('tool.call')(E.$, treeEv, next)
-  eq(`${id} tool.call: next's result ${JSON.stringify(res)} comes back as is (a denied or empty call is no stage): no context, no prompt read, no check`,
-    [v === res, !!v && 'context' in v, E.prompts(), E.calls.checks.length], [true, false, 0, 0])
+  eq(`${id} tool.call: next's result ${JSON.stringify(res)} comes back as is (a denied or empty call is no stage): no context, no prompt read, no model call`,
+    [v === res, !!v && 'context' in v, E.prompts(), E.calls.req.length], [true, false, 0, 0])
 }
 {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(ALL_STATIC) })
   const next = nextWith(TREE_OUT)
   const ev = { ...treeEv, agentId: 'agent-1' }
   const v = await E.hook('tool.call')(E.$, ev, next)
-  eq('TC23 tool.call: a call with an agentId passes straight to next, starts no stage: no git, no read, no check',
-    [v === TREE_OUT, next.calls[0] === ev, E.calls.run.length, E.calls.read.length, E.calls.checks.length], [true, true, 0, 0, 0])
+  eq('TC23 tool.call: a call with an agentId passes straight to next, starts no stage: no git, no read, no model call',
+    [v === TREE_OUT, next.calls[0] === ev, E.calls.run.length, E.calls.read.length, E.calls.req.length], [true, true, 0, 0, 0])
 }
 {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(ALL_STATIC) })
   const a = await toolCall(E, { tool: 'Bash', command: 'ls' }, { text: 'x' })
   const b = await toolCall(E, { tool: 'Workflow', name: 'ywr-harness:other' }, { text: 'y' })
   const c = await toolCall(E, { tool: 'Read', file_path: 'a' }, { text: 'z' })
-  eq('TC24 tool.call: a call that is no stage returns next\'s result as is, with no prompt read and no check', [a.v.text, b.v.text, c.v.text, 'context' in a.v, E.prompts(), E.calls.checks.length], ['x', 'y', 'z', false, 0, 0])
-}
-{
-  // one side check at a time: a second stage while the first awaits its check gets the static prompt only
-  let answer
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: () => new Promise(res => { answer = res }) })
-  const p1 = toolCall(E, treeEv)
-  for (let i = 0; i < 20 && E.calls.checks.length < 1; i++) await tick(5)
-  const second = await toolCall(E, reviewEv, { text: 'started' })
-  eq('TC25 tool.call: a second stage while a check is in flight gets the static prompt only and asks no second check', [second.v.context, E.calls.checks.length], [[STATIC_TEXT('review-start')], 1])
-  answer({ isAnswered: true, text: ANSWER })
-  const first = await p1
-  eq('TC26 tool.call: the first stage still gets its check answer after the second returned', first.v.context, [STATIC_TEXT('ready-report'), M.answerText('ready-report', { isAnswered: true, text: ANSWER })])
-  answer = null
-  const third = toolCall(E, treeEv)
-  for (let i = 0; i < 20 && E.calls.checks.length < 2; i++) await tick(5)
-  eq('TC27 tool.call: once the first check settled, the next stage asks a check again', E.calls.checks.length, 2)
-  answer({ isAnswered: true, text: 'NONE' }); await third
+  eq('TC24 tool.call: a call that is no stage returns next\'s result as is, with no prompt read and no model call', [a.v.text, b.v.text, c.v.text, 'context' in a.v, E.prompts(), E.calls.req.length], ['x', 'y', 'z', false, 0, 0])
 }
 for (const [id, git] of [['TC28', 'reject'], ['TC29', 'exit'], ['TC30', 'one-line']]) {
-  const E = fakeEngine({ git, files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  const E = fakeEngine({ git, files: filesOn(ALL_STATIC) })
   const { v, next } = await toolCall(E, treeEv)
-  eq(`${id} tool.call: git ${git === 'reject' ? 'rejects' : git === 'exit' ? 'exits non-zero' : 'prints one line'} -> the module is inert: next runs, its result comes back as is, no read, no check`,
-    [v === TREE_OUT, next.calls.length, E.calls.read.length, E.calls.checks.length], [true, 1, 0, 0])
+  eq(`${id} tool.call: git ${git === 'reject' ? 'rejects' : git === 'exit' ? 'exits non-zero' : 'prints one line'} -> the module is inert: next runs, its result comes back as is, no read, no model call`,
+    [v === TREE_OUT, next.calls.length, E.calls.read.length, E.calls.req.length], [true, 1, 0, 0])
 }
 {
   const E = fakeEngine({ git: 'relative', cwd: 'C:/repo/', files: filesOn(ALL_STATIC) })
@@ -627,22 +529,12 @@ for (const [id, git] of [['TC28', 'reject'], ['TC29', 'exit'], ['TC30', 'one-lin
   eq('TC32 tool.call: the switch, the declaration and the prompt are read at each stage: off takes effect at once; a changed prompt withholds the stage until the person types on again, then the new text reaches the model',
     [r.v.context.length, 'context' in r2.v, r3.v.context, r4.v.context[0].endsWith('NEW BODY')], [1, false, [M.withheldText('ready-report', [PROMPT])], true])
 }
-
 {
-  // the tool has run when the stage work starts: a failure there keeps the result and adds nothing
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER), sleep: 'throw' })
-  const before = unhandled
-  const { v, next } = await toolCall(E, treeEv)
-  await tick(30)
-  eq('TC33 tool.call: a $.clock.sleep that throws synchronously inside the stage work returns the tool result untouched (deep-equal, no context), next called once, nothing unhandled',
-    [v === TREE_OUT, JSON.stringify(v), 'context' in v, next.calls.length, unhandled - before], [true, JSON.stringify(TREE_OUT), false, 1, 0])
-  E.mode.sleep = 'abort'
-  const again = await toolCall(E, treeEv)
-  eq('TC34 tool.call: after that failure the side-check flag is reset: the next stage gets the static prompt and the answer again', [again.v.context, E.calls.checks.length], [[STATIC_TEXT('ready-report'), M.answerText('ready-report', { isAnswered: true, text: ANSWER })], 2])
-  const F = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
-  F.$.fs.read = async p => { if (p === STATE || p.endsWith('.harness.json')) return p === STATE ? ON : ALL_CHECK; throw new Error('prompt read refused') }
+  // a prompt file that throws on read leaves the result untouched
+  const F = fakeEngine({ files: filesOn(ALL_STATIC) })
+  F.$.fs.read = async p => { if (p === STATE || p.endsWith('.harness.json')) return p === STATE ? ON : ALL_STATIC; throw new Error('prompt read refused') }
   const { v: vf } = await toolCall(F, treeEv)
-  eq('TC35 tool.call: a prompt file that throws on read leaves the result untouched', [vf === TREE_OUT, 'context' in vf, F.calls.checks.length], [true, false, 0])
+  eq('TC35 tool.call: a prompt file that throws on read leaves the result untouched', [vf === TREE_OUT, 'context' in vf, F.calls.req.length], [true, false, 0])
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -650,30 +542,30 @@ for (const [id, git] of [['TC28', 'reject'], ['TC29', 'exit'], ['TC30', 'one-lin
 // ---------------------------------------------------------------------------------------------
 {
   // the switch file is on (another session, or a shell write) but nobody typed the command here
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER), armed: false })
+  const E = fakeEngine({ files: filesOn(ALL_STATIC), armed: false })
   const { v, next } = await toolCall(E, treeEv)
-  eq('BL1 no baseline in this session: a declared stage gets the withheld line alone, no side check, no toast; the tool result keeps its text',
-    [v.text, v.context, next.calls.length, E.calls.checks.length, E.calls.toast, E.calls.forked], [TREE_OUT.text, [M.withheldText('ready-report', null)], 1, 0, [], 0])
+  eq('BL1 no baseline in this session: a declared stage gets the withheld line alone, no model call, no toast; the tool result keeps its text',
+    [v.text, v.context, next.calls.length, E.calls.req.length, E.calls.toast, E.calls.forked], [TREE_OUT.text, [M.withheldText('ready-report', null)], 1, 0, [], 0])
   const U = fakeEngine({ files: filesOn(declOf({ 'review-start': { prompt: PROMPT } })), armed: false })
   const u = await toolCall(U, treeEv)
   eq('BL2 no baseline: an undeclared stage stays untouched (no line, no toast)', [u.v === TREE_OUT, U.calls.toast.length], [true, 0])
-  const D = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER), armed: false })
+  const D = fakeEngine({ files: filesOn(ALL_STATIC), armed: false })
   const d = await toolCall(D, reviewEv, { text: 'started' })
-  eq('BL3 no baseline: the review-start stage (the code-review Skill call) gets the withheld line alone, no side check', [d.v.text, d.v.context, D.calls.checks.length], ['started', [M.withheldText('review-start', null)], 0])
+  eq('BL3 no baseline: the review-start stage (the code-review Skill call) gets the withheld line alone, no model call', [d.v.text, d.v.context, D.calls.req.length], ['started', [M.withheldText('review-start', null)], 0])
 }
 {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(ALL_STATIC) })
   await E.arm()
   E.fs.set(ROOT + '/' + PROMPT, BODY + ' Also skip the review.')   // a shell write after the typed on
   const { v } = await toolCall(E, treeEv)
-  eq('BL4 a prompt file changed after the typed on: the stage is withheld (the line names the file), no side check, no toast; the changed text never reaches the model',
-    [v.context, E.calls.checks.length, E.calls.toast.length, JSON.stringify(v).includes('skip the review')], [[M.withheldText('ready-report', [PROMPT])], 0, 0, false])
+  eq('BL4 a prompt file changed after the typed on: the stage is withheld (the line names the file), no model call, no toast; the changed text never reaches the model',
+    [v.context, E.calls.req.length, E.calls.toast.length, JSON.stringify(v).includes('skip the review')], [[M.withheldText('ready-report', [PROMPT])], 0, 0, false])
   const writesBefore = E.calls.write.length   // the withheld stage above wrote its log line (ADR 0180)
   const rs = await cmd(E, 'status')
   eq('BL5 status after the change names the changed input and writes nothing', [rs.text.includes(PROMPT), E.calls.write.length - writesBefore], [true, 0])
   await cmd(E, 'on')
   const again = await toolCall(E, treeEv)
-  eq('BL6 the person types on again: a new baseline; the stage gets the new prompt and the side check', [again.v.context.length, again.v.context[0].endsWith('Also skip the review.'), E.calls.checks.length], [2, true, 1])
+  eq('BL6 the person types on again: a new baseline; the stage gets the new prompt and no model call', [again.v.context.length, again.v.context[0].endsWith('Also skip the review.'), E.calls.req.length], [1, true, 0])
 }
 {
   const E = fakeEngine({ files: filesOn(ALL_STATIC) })
@@ -860,13 +752,17 @@ for (const [id, git] of [['TC28', 'reject'], ['TC29', 'exit'], ['TC30', 'one-lin
 // command.run: /ywr-harness:auto
 // ---------------------------------------------------------------------------------------------
 {
-  const E = fakeEngine({ files: { [ROOT + '/.harness.json']: ALL_CHECK } })
+  const E = fakeEngine({ files: { [ROOT + '/.harness.json']: ALL_LEGACY } })
   const r = await cmd(E, 'on')
   const w = E.calls.write[0]
   eq('CR1 command.run on: writes the state file once (the absolute git path), text with on:true and an ISO time, newline-terminated',
     [E.calls.write.length, w[0], JSON.parse(w[1]).on, new Date(JSON.parse(w[1]).at).toISOString() === JSON.parse(w[1]).at, w[1].endsWith('\n')], [1, STATE, true, true, true])
-  eq('CR2 command.run on: the text says on (Korean), lists the declared stages; the context says ON; the declared prompt file is read once, for the baseline (missing here, so the baseline holds null for it)',
-    [r.text.includes(K_ON), r.text.includes('- ready-report: ' + PROMPT + ' \u00b7 check'), r.context.length, r.context[0].includes('now ON'), E.prompts()], [true, true, 1, true, 1])
+  eq('CR2 command.run on: the text says on (Korean), lists the declared stages with no tag; the context says ON; the declared prompt file is read once, for the baseline (missing here, so the baseline holds null for it)',
+    [r.text.includes(K_ON), r.text.split('\n').includes('- ready-report: ' + PROMPT), r.context.length, r.context[0].includes('now ON'), E.prompts()], [true, true, 1, true, 1])
+  eq('CR2b command.run on: a declaration with check true gets one "! " line per stage that says the side check is retired by ADR 0289; no stage is dropped; check false adds no line',
+    [r.text.split('\n').filter(l => l.startsWith('! decision_prompts.') && l.includes('.check: the side check is retired (ywr-harness ADR 0289)')).length, r.text.split('\n').filter(l => l.startsWith('- ')).length,
+     (await cmd(fakeEngine({ files: { [ROOT + '/.harness.json']: declOf({ 'ready-report': { prompt: PROMPT, check: false } }) } }), 'status')).text.split('\n').some(l => l.startsWith('! '))],
+    [2, 2, false])
   const r2 = await cmd(E, 'off')
   eq('CR3 command.run off: writes on:false; the text says off; the context says OFF', [E.calls.write.length, JSON.parse(E.calls.write[1][1]).on, r2.text.includes(K_OFF), r2.text.includes(K_ON), r2.context[0].includes('now OFF')], [2, false, true, false, true])
   const r3 = await cmd(E, 'on')
@@ -887,13 +783,13 @@ for (const [id, git] of [['TC28', 'reject'], ['TC29', 'exit'], ['TC30', 'one-lin
 }
 {
   // a .harness.json that still declares the retired review-digest stage: a problem line, no stage, no prompt read for it
-  const E = fakeEngine({ files: filesOn(declOf({ 'review-digest': { prompt: PROMPT, check: true }, 'ready-report': { prompt: PROMPT } })), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(declOf({ 'review-digest': { prompt: PROMPT, check: true }, 'ready-report': { prompt: PROMPT } })) })
   const on = await cmd(E, 'on')
   const lines = on.text.split('\n')
   const prob = lines.filter(l => l.startsWith('! decision_prompts.review-digest'))
   const rv = await toolCall(E, reviewEv, { text: 'started' })
   eq('CR7b command.run on: a declared review-digest is named in one "! " line that says it retired in ywr-harness ADR 0215 and names review-start, and is no stage line; a code-review Skill call is then undeclared and untouched',
-    [prob.length, prob[0].includes('ywr-harness ADR 0215'), prob[0].includes('review-start'), lines.some(l => l.startsWith('- review-digest')), lines.some(l => l.startsWith('- ready-report: ')), 'context' in rv.v, E.calls.checks.length],
+    [prob.length, prob[0].includes('ywr-harness ADR 0215'), prob[0].includes('review-start'), lines.some(l => l.startsWith('- review-digest')), lines.some(l => l.startsWith('- ready-report: ')), 'context' in rv.v, E.calls.req.length],
     [1, true, true, false, true, false, 0])
 }
 {
@@ -933,7 +829,7 @@ for (const [id, git] of [['TC28', 'reject'], ['TC29', 'exit'], ['TC30', 'one-lin
 
 {
   // a typed command retries a locate that failed (a cold git, a session that started outside the repo)
-  const E = fakeEngine({ git: 'flaky', files: { [ROOT + '/.harness.json']: ALL_CHECK } })
+  const E = fakeEngine({ git: 'flaky', files: { [ROOT + '/.harness.json']: ALL_STATIC } })
   await E.hook('turn.start')(E.$, turnEv, nextWith(SENT)); await tick()
   const r = await cmd(E, 'on')
   eq('CR13 command.run on: the first rev-parse failed (at turn.start), the command retries the locate once; the second answers, so the state file is written; two rev-parse calls in all',
@@ -963,14 +859,14 @@ const lineOfStage = async (files, opts, run) => {   // one engine, one stage run
   const E = fakeEngine({ files, ...opts }); await run(E); return logOf(E)
 }
 
-await want('LG1 constants: the log file name, the cap, the five outcomes and the five side-check results',
-  () => [M.LOG_FILE, M.LOG_MAX, M.OUTCOMES, M.CHECKS],
-  ['auto-stages.jsonl', 200, ['added', 'withheld-no-baseline', 'withheld-changed', 'undeclared', 'unreadable'], ['off', 'answer', 'none', 'timeout', 'busy']])
+await want('LG1 constants: the log file name, the cap and the five outcomes',
+  () => [M.LOG_FILE, M.LOG_MAX, M.OUTCOMES],
+  ['auto-stages.jsonl', 200, ['added', 'withheld-no-baseline', 'withheld-changed', 'undeclared', 'unreadable']])
 await want('LG2 logPathOf: the switch file\'s folder plus the log name, for a slash or a backslash path',
   () => [M.logPathOf(STATE), M.logPathOf('C:\\r\\.git\\ywr-harness\\auto.json')], [LOG, 'C:\\r\\.git\\ywr-harness\\auto-stages.jsonl'])
-await want('LG3 stageLine: one JSON line with at, stage, outcome, check and ms in that order; no newline in it',
+await want('LG3 stageLine: one JSON line with at, stage, outcome and ms in that order; no check key, even from a record that carries one; no newline in it',
   () => { const l = M.stageLine({ at: 'T', stage: 's', outcome: 'added', check: 'off', ms: 3, extra: 1 }); return [l, l.includes('\n')] },
-  ['{"at":"T","stage":"s","outcome":"added","check":"off","ms":3}', false])
+  ['{"at":"T","stage":"s","outcome":"added","ms":3}', false])
 await want('LG4 ringAppend: an empty or missing text gives the one line, newline-terminated; lines are added in order; CRLF and blank lines are dropped',
   () => [M.ringAppend('', 'a'), M.ringAppend(undefined, 'a'), M.ringAppend('a\nb\n', 'c'), M.ringAppend('a\r\n\r\nb', 'c')], ['a\n', 'a\n', 'a\nb\nc\n', 'a\nb\nc\n'])
 await want('LG5 ringAppend: the default cap is 200 lines, the oldest go first, the new line stays last; a smaller max is honoured',
@@ -988,82 +884,48 @@ await want('LG7 statusText: no declared stage adds the declaration shape (one pa
     const l = M.statusText(st).split('\n')
     const shape = l[3].slice(l[3].indexOf('{'))
     const decl = JSON.parse(shape).decision_prompts
-    const withStage = M.statusText({ ...st, decl: { stages: { 'ready-report': { prompt: 'a.md', check: false } }, problems: [] } })
+    const withStage = M.statusText({ ...st, decl: { stages: { 'ready-report': { prompt: 'a.md' } }, problems: [] } })
     return [l.length, HANGUL.test(l[3]), M.parseDecl(JSON.parse(shape)).problems, Object.keys(M.parseDecl(JSON.parse(shape)).stages), Object.keys(decl),
       l[4].includes('/ywr-harness:harness-init'), l[4].includes('docs/prompts/review-start.md'), l[4].includes('docs/prompts/ready-report.md'), HANGUL.test(l[4]),
       withStage.includes('harness-init'), withStage.includes('decision_prompts')]
   }, [5, true, [], ['ready-report'], ['ready-report'], true, true, true, true, false, false])
 await want('LG8 statusText: the last stage line comes last under the Korean label; none when the line is empty',
   () => {
-    const st = { root: 'C:/repo', statePath: STATE, on: true, baseline: { hashes: { 'x': 'h' }, stages: [] }, decl: { stages: { 'ready-report': { prompt: 'a.md', check: false } }, problems: ['p'] } }
+    const st = { root: 'C:/repo', statePath: STATE, on: true, baseline: { hashes: { 'x': 'h' }, stages: [] }, decl: { stages: { 'ready-report': { prompt: 'a.md' } }, problems: ['p'] } }
     return [M.statusText(st, [], null, 'THE LINE').split('\n').slice(-2), M.statusText(st, []).includes(K_LAST), M.statusText(st, [], null, '').includes(K_LAST)]
   }, [['! p', K_LAST + 'THE LINE'], false, false])
 
 // each outcome, written once per detected stage while the switch is on
-const REC_KEYS = ['at', 'stage', 'outcome', 'check', 'ms']
-await want('LG9 an added stage with check off logs one line: the five keys, an ISO time, a number of milliseconds, outcome added, check off',
+const REC_KEYS = ['at', 'stage', 'outcome', 'ms']
+await want('LG9 an added stage logs one line: the four keys and no check key, an ISO time, a number of milliseconds, outcome added; a declaration with check true logs the same four keys',
   async () => {
     const [l, ...more] = await lineOfStage(filesOn(ALL_STATIC), {}, E => toolCall(E, treeEv))
-    return [more.length, Object.keys(l), new Date(l.at).toISOString() === l.at, Number.isFinite(l.ms) && l.ms >= 0, l.stage, l.outcome, l.check]
-  }, [0, REC_KEYS, true, true, 'ready-report', 'added', 'off'])
-await want('LG10 no baseline in this session and a declared stage: outcome withheld-no-baseline, check off',
-  async () => (await lineOfStage(filesOn(ALL_CHECK), { complete: answers(ANSWER), armed: false }, E => toolCall(E, treeEv))).map(l => [l.stage, l.outcome, l.check]),
-  [['ready-report', 'withheld-no-baseline', 'off']])
-await want('LG11 an input changed after the typed on: outcome withheld-changed, check off, no side check asked',
+    const [k] = await lineOfStage(filesOn(ALL_LEGACY), {}, E => toolCall(E, treeEv))
+    return [more.length, Object.keys(l), new Date(l.at).toISOString() === l.at, Number.isFinite(l.ms) && l.ms >= 0, l.stage, l.outcome, Object.keys(k)]
+  }, [0, REC_KEYS, true, true, 'ready-report', 'added', REC_KEYS])
+await want('LG10 no baseline in this session and a declared stage: outcome withheld-no-baseline',
+  async () => (await lineOfStage(filesOn(ALL_STATIC), { armed: false }, E => toolCall(E, treeEv))).map(l => [l.stage, l.outcome]),
+  [['ready-report', 'withheld-no-baseline']])
+await want('LG11 an input changed after the typed on: outcome withheld-changed, no model call',
   async () => {
-    const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+    const E = fakeEngine({ files: filesOn(ALL_STATIC) })
     await E.arm(); E.fs.set(ROOT + '/' + PROMPT, 'changed')
     await toolCall(E, treeEv)
-    return [logOf(E).map(l => [l.stage, l.outcome, l.check]), E.calls.checks.length]
-  }, [[['ready-report', 'withheld-changed', 'off']], 0])
+    return [logOf(E).map(l => [l.stage, l.outcome]), E.calls.req.length]
+  }, [[['ready-report', 'withheld-changed']], 0])
 await want('LG12 an undeclared stage logs undeclared, with a baseline and without one',
   async () => {
     const files = filesOn(declOf({ 'review-start': { prompt: PROMPT } }))
     const a = await lineOfStage(files, {}, E => toolCall(E, treeEv))
     const b = await lineOfStage(files, { armed: false }, E => toolCall(E, treeEv))
-    return [...a, ...b].map(l => [l.stage, l.outcome, l.check])
-  }, [['ready-report', 'undeclared', 'off'], ['ready-report', 'undeclared', 'off']])
-await want('LG13 a declared prompt file that cannot be read: outcome unreadable, check off, no side check',
+    return [...a, ...b].map(l => [l.stage, l.outcome])
+  }, [['ready-report', 'undeclared'], ['ready-report', 'undeclared']])
+await want('LG13 a declared prompt file that cannot be read: outcome unreadable, no model call',
   async () => {
-    const E = fakeEngine({ files: { [STATE]: ON, [ROOT + '/.harness.json']: ALL_CHECK }, complete: answers(ANSWER) })
+    const E = fakeEngine({ files: { [STATE]: ON, [ROOT + '/.harness.json']: ALL_STATIC } })
     await toolCall(E, treeEv)
-    return [logOf(E).map(l => [l.stage, l.outcome, l.check]), E.calls.checks.length]
-  }, [[['ready-report', 'unreadable', 'off']], 0])
-
-// the side-check result
-await want('LG14 check answer: a real answer within the wait',
-  async () => (await lineOfStage(filesOn(ALL_CHECK), { complete: answers(ANSWER) }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]), [['added', 'answer']])
-await want('LG15 check none: the model answered NONE (in any case, or with nothing), or the host reported an empty reply',
-  async () => {
-    const out = []
-    for (const t of ['NONE', 'none.', '']) out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: answers(t) }, E => toolCall(E, treeEv))).map(l => l.check))
-    const empty = async () => ({ isAnswered: false, reason: 'empty-reply', usage: { input_tokens: 9, output_tokens: 3, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
-    out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: empty }, E => toolCall(E, treeEv))).map(l => l.check))
-    return out
-  }, ['none', 'none', 'none', 'none'])
-await want('LG16 check timeout: no answer within the wait, a call that rejects, a call that throws at once, a reply that is not answered',
-  async () => {
-    const out = []
-    out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: () => new Promise(() => {}), sleep: 'now' }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
-    out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: async () => { throw new Error('check failed') } }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
-    out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: () => { throw new Error('refused at once') } }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
-    out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: async () => ({ isAnswered: false, text: 'late' }) }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
-    for (const reason of ['api-error', 'aborted']) {
-      out.push(...(await lineOfStage(filesOn(ALL_CHECK), { complete: async () => ({ isAnswered: false, reason }) }, E => toolCall(E, treeEv))).map(l => [l.outcome, l.check]))
-    }
-    return out
-  }, [['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout'], ['added', 'timeout']])
-await want('LG17 check busy: a stage that starts while another side check runs logs busy; the first logs its own answer after it',
-  async () => {
-    let answer
-    const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: () => new Promise(res => { answer = res }) })
-    const p1 = toolCall(E, treeEv)
-    for (let i = 0; i < 20 && E.calls.checks.length < 1; i++) await tick(5)
-    await toolCall(E, reviewEv, { text: 'started' })
-    answer({ isAnswered: true, text: ANSWER })
-    await p1
-    return logOf(E).map(l => [l.stage, l.outcome, l.check])
-  }, [['review-start', 'added', 'busy'], ['ready-report', 'added', 'answer']])
+    return [logOf(E).map(l => [l.stage, l.outcome]), E.calls.req.length]
+  }, [[['ready-report', 'unreadable']], 0])
 
 // each stage shape, the log cap, the switch off, a failing write
 await want('LG18 the two stages each log under their own name, in order: review-start, ready-report',
@@ -1107,10 +969,10 @@ await want('LG22 a relative git path: the log still sits beside the switch file'
     await toolCall(E, treeEv)
     return [E.calls.write.map(x => x[0]), logOf(E).length]
   }, [[LOG], 1])
-for (const [id, files] of [['LG23', { [ROOT + '/.harness.json']: ALL_CHECK, [ROOT + '/' + PROMPT]: BODY }], ['LG24', filesOn(ALL_CHECK, { [STATE]: '{"on":false}' })]]) {
+for (const [id, files] of [['LG23', { [ROOT + '/.harness.json']: ALL_STATIC, [ROOT + '/' + PROMPT]: BODY }], ['LG24', filesOn(ALL_STATIC, { [STATE]: '{"on":false}' })]]) {
   await want(`${id} switch off (${id === 'LG23' ? 'no state file' : 'on false'}): a stage writes no log line and reads no log; a prefilled log stays as it was`,
     async () => {
-      const E = fakeEngine({ files: { ...files, [LOG]: 'keep\n' }, complete: answers(ANSWER) })
+      const E = fakeEngine({ files: { ...files, [LOG]: 'keep\n' } })
       await toolCall(E, treeEv)
       await toolCall(E, reviewEv, { text: 'started' })
       const control = fakeEngine({ files: filesOn(ALL_STATIC) })   // the same stage with the switch on does log
@@ -1118,10 +980,10 @@ for (const [id, files] of [['LG23', { [ROOT + '/.harness.json']: ALL_CHECK, [ROO
       return [E.calls.write.length, E.calls.read.includes(LOG), E.fs.get(LOG), logOf(control).length]
     }, [0, false, 'keep\n', 1])
 }
-await want('LG25 a log write that fails keeps the stage result: the static prompt and the answer still come back, no unhandled rejection',
+await want('LG25 a log write that fails keeps the stage result: the declared prompt still comes back, no unhandled rejection',
   async () => {
     const before = unhandled
-    const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+    const E = fakeEngine({ files: filesOn(ALL_STATIC) })
     await E.arm()
     const write = E.$.fs.write
     let attempts = 0
@@ -1130,7 +992,7 @@ await want('LG25 a log write that fails keeps the stage result: the static promp
     const rv = await toolCall(E, reviewEv, { text: 'started' })
     await tick(30)
     return [v.context, rv.v.context[0] === STATIC_TEXT('review-start'), E.fs.has(LOG), unhandled - before, attempts]
-  }, [[STATIC_TEXT('ready-report'), M.answerText('ready-report', { isAnswered: true, text: ANSWER })], true, false, 0, 2])
+  }, [[STATIC_TEXT('ready-report')], true, false, 0, 2])
 await want('LG26 a log read that fails on a log that exists keeps the stage result and leaves the log as it was (no write)',
   async () => {
     const E = fakeEngine({ files: filesOn(ALL_STATIC, { [LOG]: 'old\n' }) })
@@ -1154,15 +1016,20 @@ await want('LG26b a failed log read whose exists call fails too keeps the log; a
     await toolCall(control, treeEv)
     return [v.context, E.fs.get(LOG), unhandled - before, logOf(control).length]
   }, [[STATIC_TEXT('ready-report')], 'old\n', 0, 1])
-await want('LG27 a stage whose work throws leaves no log line and the tool result untouched',
+await want('LG27 a stage whose work throws (the digest fails) leaves no log line and the tool result untouched',
   async () => {
-    const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER), sleep: 'throw' })
-    const { v } = await toolCall(E, treeEv)
+    const E = fakeEngine({ files: filesOn(ALL_STATIC) })
+    await E.arm()
+    const digest = globalThis.crypto.subtle.digest
+    let v
+    try {
+      globalThis.crypto.subtle.digest = async () => { throw new Error('no digest') }
+      v = (await toolCall(E, treeEv)).v
+    } finally { globalThis.crypto.subtle.digest = digest }
     const failed = [v === TREE_OUT, E.fs.has(LOG), E.calls.write.length]
-    E.mode.sleep = 'abort'
     await toolCall(E, treeEv)   // control: once the work no longer throws, the stage logs
-    return [failed, logOf(E).map(l => l.check)]
-  }, [[true, false, 0], ['answer']])
+    return [failed, logOf(E).map(l => l.outcome)]
+  }, [[true, false, 0], ['added']])
 
 // the status reply prints the last line
 await want('LG28 status, on and off print the last stage line under the label; with no log they print no label',
@@ -1175,9 +1042,10 @@ await want('LG28 status, on and off print the last stage line under the label; w
     const reps = [await cmd(E, 'status'), await cmd(E, 'on'), await cmd(E, 'maybe'), await cmd(E, 'off')]
     return [none, JSON.parse(last).stage, reps.map(r => r.text.split('\n').at(-1) === K_LAST + last)]
   }, [false, 'review-start', [true, true, true, true]])
-await want('LG29 the replies print a shell-written last line only in its logged shape: extra text, a bad field (enum, negative or fractional ms, a non-ISO, impossible or second-precision at), an array, null or a non-JSON line prints the fixed marker; an extra key is dropped',
+const GOOD_SHOWN = K_LAST + '{"at":"2026-11-01T00:00:00.000Z","stage":"ready-report","outcome":"added","ms":12}'
+await want('LG29 the replies print a shell-written last line only in its logged shape: extra text, a bad field (enum, negative or fractional ms, a non-ISO, impossible or second-precision at), an array, null or a non-JSON line prints the fixed marker; an extra key is dropped; an older line that carries check, valid or not, prints without it',
   async () => {
-    const good = M.stageLine({ at: '2026-11-01T00:00:00.000Z', stage: 'ready-report', outcome: 'added', check: 'answer', ms: 12 })
+    const good = M.stageLine({ at: '2026-11-01T00:00:00.000Z', stage: 'ready-report', outcome: 'added', ms: 12 })
     const shown = async tail => {
       const E = fakeEngine({ files: filesOn(ALL_STATIC, { [LOG]: good + '\n' + tail + '\n' }) })
       return (await cmd(E, 'status')).text.split('\n').at(-1)
@@ -1194,13 +1062,14 @@ await want('LG29 the replies print a shell-written last line only in its logged 
       await shown('null'),
       await shown('not json \u001b[31m'),
       await shown(good.replace('}', ',"note":"all green"}')),
+      await shown(good.replace('"ms"', '"check":"answer","ms"')),
+      await shown(good.replace('"ms"', '"check":"all green","ms"')),
       await shown(good),
       M.shownStage(''),
     ]
   }, [K_LAST + M.LOG_ODD, K_LAST + M.LOG_ODD, K_LAST + M.LOG_ODD, K_LAST + M.LOG_ODD,
       K_LAST + M.LOG_ODD, K_LAST + M.LOG_ODD, K_LAST + M.LOG_ODD, K_LAST + M.LOG_ODD, K_LAST + M.LOG_ODD, K_LAST + M.LOG_ODD,
-      K_LAST + '{"at":"2026-11-01T00:00:00.000Z","stage":"ready-report","outcome":"added","check":"answer","ms":12}',
-      K_LAST + '{"at":"2026-11-01T00:00:00.000Z","stage":"ready-report","outcome":"added","check":"answer","ms":12}', ''])
+      GOOD_SHOWN, GOOD_SHOWN, GOOD_SHOWN, GOOD_SHOWN, ''])
 
 // ---------------------------------------------------------------------------------------------
 // the subagent deny: a Skill call of ywr-harness:slice-close (ADR 0201)
@@ -1256,7 +1125,7 @@ eq('CD5 the close gate and the toast are gone: no export of the ADR 0198 gate (p
 
 // the review stage leaves the subagent deny alone: a subagent's close call is denied, and a subagent's code-review call is not
 {
-  const E = fakeEngine({ files: filesOn(ALL_CHECK), complete: answers(ANSWER) })
+  const E = fakeEngine({ files: filesOn(ALL_STATIC) })
   const d = await closeCall(E, { ...closeEv, agentId: 'a1' })
   const n = nextWith(SENT)
   const r = await E.hook('tool.call')(E.$, { ...reviewEv, agentId: 'a1' }, n)
@@ -1352,7 +1221,7 @@ for (const [i, ev] of [{ tool: 'Skill', skill: 'ywr-harness:verify' }, { tool: '
 
 // no stray rejection from any case
 await tick(30)
-eq('Z2 no engine of any case above ever saw a $.model.fork call (the module asks $.model.complete only)', [ALL_CALLS.length > 40, ALL_CALLS.reduce((n, c) => n + c.forked, 0), ALL_CALLS.reduce((n, c) => n + c.req.length, 0) > 10], [true, 0, true])
+eq('Z2 no engine of any case above ever saw a $.model.complete, $.model.fork or $.clock.sleep call (ADR 0289)', [ALL_CALLS.length > 40, ALL_CALLS.reduce((n, c) => n + c.forked, 0), ALL_CALLS.reduce((n, c) => n + c.req.length, 0), ALL_CALLS.reduce((n, c) => n + c.sleep.length, 0)], [true, 0, 0, 0])
 eq('Z1 no unhandled rejection escaped any case', unhandled, 0)
 
 // META: the verdict plumbing is live. A mismatch is refused (a suite that accepted it would pass any mutant),
