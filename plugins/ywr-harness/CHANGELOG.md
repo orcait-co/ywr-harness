@@ -16,6 +16,10 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.100.2 — 2026-12-03
+
+- 하네스 자체 테스트만 바뀌었습니다. 멤버가 할 일은 없습니다. CI 템플릿(`harness-gates.yml`)이 `actions/setup-node` 에 넘기는 `node-version` 값이 하네스가 요구하는 최소 Node 버전과 같은지 테스트가 확인합니다. 둘 중 하나만 바뀌면 테스트가 실패합니다.
+
 ## v0.100.1 — 2026-12-03
 
 - 하네스 CI 템플릿(`.github/workflows/harness-gates.yml`)의 `actions/setup-node` 고정 버전을 v7.1.0에서 v7.2.0으로 올렸습니다. 같은 v7 안의 갱신입니다.

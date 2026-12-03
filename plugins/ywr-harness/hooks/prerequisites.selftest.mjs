@@ -26,9 +26,12 @@
 // It keeps its own `unhandledRejection` counter (case Z1), so it removes that listener and its crash
 // listener when it ends, and the node:test harness sees neither. A throw inside the probe that no case
 // catches prints the rows gathered so far and a `FAIL [PR0 ...]` line, and exits 1.
-// The META cases are `PR3` and `PR4`.
+// The META cases are `PR3`, `PR4` and `PR5`. The Node pins of ywr-harness ADR 0275 decision 6 must equal the shipped
+// minimum: PR6 reads the template workflow. PR7 to PR9 read the canon workflows and the parity Dockerfile, in the canon
+// shape only. PR10 is the reported skip outside it. No case reads the cloud setup script, which lives outside the repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -899,3 +902,87 @@ const minCases = 100
 test(`PR4 META: the probe reported at least ${minCases} cases`, () => {
   assert.ok(results.length >= minCases, `the probe reported ${results.length} cases, fewer than ${minCases}`)
 })
+
+// ---- the Node pins agree with the shipped minimum (ywr-harness ADR 0275 decision 6) ---------------------------
+// Each setup-node step's own block names `node-version` equal to the minimum (ywr-harness ADR 0275 decision 3). Only
+// the step that sets up a repo's own Node takes `node-version-file`, with the resolver's output (ywr-harness ADR 0177).
+// A line reader of plain block keys, the shape that ci-enabled-plugins WS3 enforces; no YAML parser runs.
+const NODE_MIN = M.TOOLS.find(t => t.name === 'node').min.join('.')
+const OWN_NODE_FILE = '${{ steps.node.outputs.file }}'
+const indentOf = l => /^\s*/.exec(l)[0].length
+const scalar = s => s.replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2')
+function pinVerdict(text, min) {
+  const lines = text.split(/\r?\n/)
+  const steps = []
+  lines.forEach((l, i) => {
+    const u = /^(\s*)(-\s+)?uses:\s+actions\/setup-node@/.exec(l)
+    if (!u) return
+    const dash = u[2] ? u[1].length : u[1].length - 2
+    const block = []
+    for (let j = i + 1; j < lines.length; j++) {
+      if (lines[j].trim() !== '' && indentOf(lines[j]) <= dash) break
+      block.push(lines[j])
+    }
+    const pins = block.map(b => /^\s+node-version:\s*(.*)$/.exec(b)).filter(Boolean).map(x => scalar(x[1]))
+    const files = block.map(b => /^\s+node-version-file:\s*(.*)$/.exec(b)).filter(Boolean).map(x => scalar(x[1]))
+    const ok = (pins.length === 1 && files.length === 0 && pins[0] === min) ||
+      (pins.length === 0 && files.length === 1 && files[0] === OWN_NODE_FILE)
+    steps.push({ line: i + 1, pins, files, ok })
+  })
+  return { steps, bad: steps.filter(s => !s.ok) }
+}
+const pinOk = v => v.steps.length > 0 && v.bad.length === 0
+const pinText = v => `min=${NODE_MIN} setup-node steps=${v.steps.length}; refused: ${JSON.stringify(v.bad)}`
+const readText = p => fs.readFileSync(p, 'utf8')
+const isFile = p => { try { return fs.statSync(p).isFile() } catch { return false } }
+
+test('PR5 META: the pin reader refuses a drifted value, a missing pin, a stray pin and a foreign node-version-file', () => {
+  const step = (v, uses = 'actions/setup-node') => `      - name: s\n        uses: ${uses}@${'a'.repeat(40)} # v7.2.0\n        with:\n${v}\n`
+  const pin = `          node-version: "${NODE_MIN}" # pin`
+  const good = pinVerdict(step(pin), NODE_MIN)
+  const own = pinVerdict(step(`          node-version-file: ${OWN_NODE_FILE}`), NODE_MIN)
+  const drift = pinVerdict(step('          node-version: "24.22.2"'), NODE_MIN)
+  const none = pinVerdict(step('          cache: npm'), NODE_MIN)
+  const stray = pinVerdict(step(pin) + step('          cache: npm') + step(pin, 'some/other-action'), NODE_MIN)
+  const foreign = pinVerdict(step('          node-version-file: .nvmrc'), NODE_MIN)
+  const dashed = pinVerdict(`      - uses: actions/setup-node@${'a'.repeat(40)}\n        with:\n${pin}\n      - run: x\n`, NODE_MIN)
+  assert.ok(pinOk(good) && pinOk(own) && pinOk(dashed) && !pinOk(drift) && !pinOk(none) && !pinOk(stray) && !pinOk(foreign) &&
+    !pinOk(pinVerdict('on: push\n', NODE_MIN)), [good, own, dashed, drift, none, stray, foreign].map(pinText).join(' | '))
+})
+
+const tplYml = path.join(here, '../skills/harness-init/templates/.github/workflows/harness-gates.yml')
+test('PR6 the template harness-gates.yml pins setup-node to the node minimum', () => {
+  const v = pinVerdict(readText(tplYml), NODE_MIN)
+  assert.ok(pinOk(v) && v.steps.some(s => s.pins.length === 1), pinText(v))
+})
+
+// The canon dogfood shape is plugins/ywr-harness under a root that holds .harness.json and
+// .claude-plugin/marketplace.json. The Linux parity mount of the whole canon has that shape; a marketplace cache
+// and the dist do not.
+const pluginRoot = path.resolve(here, '..')
+const pluginsDir = path.dirname(pluginRoot)
+const canonRoot = pluginsDir !== pluginRoot ? path.dirname(pluginsDir) : ''
+const leaf = p => path.basename(p).toLowerCase()
+const isCanon = leaf(pluginRoot) === 'ywr-harness' && leaf(pluginsDir) === 'plugins' && !!canonRoot &&
+  isFile(path.join(canonRoot, '.harness.json')) && isFile(path.join(canonRoot, '.claude-plugin/marketplace.json'))
+if (isCanon) {
+  const wfDir = path.join(canonRoot, '.github/workflows')
+  let names = []
+  try { names = fs.readdirSync(wfDir).filter(n => /\.ya?ml$/i.test(n) && isFile(path.join(wfDir, n))).sort() } catch { /* PR7 fails */ }
+  const withSetup = names.filter(n => /\.yml$/.test(n)).map(n => [n, pinVerdict(readText(path.join(wfDir, n)), NODE_MIN)]).filter(([, v]) => v.steps.length > 0)
+  // The read-set map claims `/.github/workflows/*.yml` only, and it refuses a glob that matches no file.
+  test('PR7 canon shape: a canon workflow has a setup-node step, and no workflow is named *.yaml (an empty scan is not a pass)', () => {
+    const yaml = names.filter(n => !/\.yml$/.test(n))
+    assert.ok(withSetup.length > 0 && yaml.length === 0, `setup-node workflows=${withSetup.length} of ${names.length} under ${wfDir}; not *.yml: ${JSON.stringify(yaml)}`)
+  })
+  for (const [n, v] of withSetup) {
+    test(`PR8 .github/workflows/${n} pins every setup-node step to the node minimum`, () => { assert.ok(pinOk(v), pinText(v)) })
+  }
+  test('PR9 scripts/linux-parity/Dockerfile builds the node minimum', () => {
+    const p = path.join(canonRoot, 'scripts/linux-parity/Dockerfile')
+    const args = isFile(p) ? readText(p).split(/\r?\n/).map(l => /^ARG NODE_VERSION=(\S+)\s*$/.exec(l)).filter(Boolean).map(x => x[1]) : []
+    assert.deepEqual(args, [NODE_MIN], `ARG NODE_VERSION lines: ${JSON.stringify(args)}`)
+  })
+} else {
+  test('PR10 canon pins', { skip: 'not the canon dogfood shape: the template pin only (reported, not silent)' }, () => {})
+}
