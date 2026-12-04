@@ -444,8 +444,10 @@ async function lastStage($, st) {
   try { return shownStage(lastLine(String(await $.fs.read(logPathOf(st.statePath))))) } catch { return '' }
 }
 
-export const EDIT_DENY = 'ywr-harness: the /ywr-harness:auto switch is on, so .harness.json and the declared ' +
-  'decision prompt files are read-only in this checkout (ywr-harness ADR 0175). Ask the person; they turn the switch off to edit them.'
+export const EDIT_DENY = 'ywr-harness: the /ywr-harness:auto switch is on, so .harness.json and the stage prompt files that it declares under ' +
+  'decision_prompts are read-only in this checkout (ywr-harness ADR 0175). Leave the file unchanged. Only a person can lift ' +
+  'this, by typing /ywr-harness:auto off. A subagent reports the blocked change to its caller. In an attended main session, ' +
+  'tell the person that the change needs that command. In an unattended run nobody can, so report the blocked change instead of waiting for one.'
 export const STATE_DENY = 'ywr-harness: the /ywr-harness:auto switch file changes only through the /ywr-harness:auto ' +
   'command, which the person types (ywr-harness ADR 0175). Do not write it.'
 

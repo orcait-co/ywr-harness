@@ -39,7 +39,7 @@ Do this before any tool call.
   form in which the host shows the first message never decides it (ywr-harness ADR 0284). With the switch
   on, `.harness.json` and each declared prompt file are read-only (ywr-harness ADR 0175). An Edit or a Write of such
   a file is denied. Never write such a file another way, such as through Bash. When the item needs that change,
-  stop with the reason `failure` and name the file in the stop summary. Ask nobody, even when the deny text says so.
+  stop with the reason `failure` and name the file in the stop summary. Ask nobody, and wait for nobody.
 - The baseline of the switch holds the inputs of the checkout that the session started on. When the run base of
   step 3 changed `.harness.json` or a declared prompt file, each stage of the run is withheld (ywr-harness ADR 0283).
 - Do not print environment variables. Do not run `env`, `printenv`, `set`, `export` or a bare `declare`. To check

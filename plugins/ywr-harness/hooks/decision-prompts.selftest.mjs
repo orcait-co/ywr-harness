@@ -665,6 +665,7 @@ for (const [id, git] of [['TC28', 'reject'], ['TC29', 'exit'], ['TC30', 'one-lin
     eq(`${name}, switch on -> {deny: EDIT_DENY} and next is not called`, [v, next.calls.length], [deny, 0])
   }
   eq('EG5 EDIT_DENY: English, names the switch command, .harness.json and ADR 0175', [M.EDIT_DENY.includes('/ywr-harness:auto'), M.EDIT_DENY.includes('.harness.json'), M.EDIT_DENY.includes('ADR 0175'), HANGUL.test(M.EDIT_DENY)], [true, true, true, false])
+  eq('EG5b EDIT_DENY: a subagent reports to its caller, an attended main session tells the person, an unattended run reports the block and waits for nobody; no bare ask', [/A subagent reports the blocked change to its caller/.test(M.EDIT_DENY) && /In an attended main session, tell the person/.test(M.EDIT_DENY), /unattended run nobody can/.test(M.EDIT_DENY), /instead of waiting/.test(M.EDIT_DENY), /Ask the person/i.test(M.EDIT_DENY), M.EDIT_DENY.includes('decision_prompts')], [true, true, true, false, true])
   const next = nextWith(SENT)
   eq('EG6 Write of another file passes: the result of next as is', [(await E.hook('tool.call')(E.$, { tool: 'Write', file_path: ROOT + '/src/a.mjs' }, next)) === SENT, next.calls.length], [true, 1])
   const nx2 = nextWith(SENT)
