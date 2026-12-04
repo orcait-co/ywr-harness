@@ -149,6 +149,8 @@ const RETIRED_SEED = [
   { phrase: 'pwsh docs/build.ps1', files: CLAUDE_FILES, version: '0.84.0', adr: '0220' },
   { phrase: 'python scripts/harness/slice_note.py', files: [READY, 'docs/prompts/review-start.md'], version: '0.85.0', adr: '0223' },
   { phrase: 'No fix gets a re-review in this slice, a patch or a new mechanism', files: ['docs/prompts/review-start.md'], version: '0.89.15', adr: '0200' },
+  { phrase: 'NOT FOUND, NOT IMPORTED or NO HEADING, record that the review ran without', files: ['docs/prompts/review-start.md'], version: '0.97.0', adr: '0274' },
+  { phrase: 'NOT ON origin/HEAD or NO origin/HEAD, record that the review ran without', files: ['docs/prompts/review-start.md'], version: '0.100.4', adr: '0274' },
 ]
 
 // Whitespace runs to one space: the form both a phrase and a file text are compared in.

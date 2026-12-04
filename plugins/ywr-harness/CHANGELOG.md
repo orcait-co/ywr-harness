@@ -16,6 +16,11 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.100.4 — 2026-12-04
+
+- seed `docs/prompts/review-start.md` 가 리뷰 canon 상태를 기록하는 기준이 바뀌었습니다. 예전 문구는 게이트 에미터의 `review canon:` 줄이 `NOT IMPORTED` 이면 "리뷰가 canon 없이 돌았다"고 기록하라고 했습니다. v0.97.0 부터의 문구는 `NOT ON origin/HEAD`, `NO origin/HEAD` 도 같이 적었습니다. 그런데 `/ywr-harness:slice-close` 는 이 세 상태에서 리뷰 전에 import 를 추가하고 에미터를 다시 돌립니다. 그래서 canon 을 읽은 리뷰가 "없이 돌았다"고 기록될 수 있었습니다. 새 문구는 리뷰 직전에 에미터가 마지막으로 찍은 줄을 기록하라고 합니다. 그 줄이 `NOT FOUND` 이거나 import 단계 뒤에도 세 상태 중 하나로 남아 있을 때만 "없이 돌았다"고 기록합니다.
+- **수동 조치:** 저장소의 `docs/prompts/review-start.md` 가 예전 문구를 담고 있으면 직접 고치세요. `/ywr-harness:harness-init` 은 seed 파일을 덮어쓰지 않습니다. 현재 문구는 설치된 플러그인의 `skills/harness-init/templates/docs/prompts/review-start.md` 에 있습니다. 고칠 때까지 세션을 시작할 때마다 scaffold 안내가 이 파일을 알립니다.
+
 ## v0.100.3 — 2026-12-04
 
 - `/ywr-harness:auto` 가 켜져 있을 때 `.harness.json` 이나 선언된 stage prompt 파일의 편집이 거부되면, Claude 가 받는 거부 문구가 바뀌었습니다. 예전 문구는 "사람에게 물어보라"고만 해서, 아무도 없는 클라우드 루프 실행에서도 답을 기다릴 수 있었습니다. 새 문구는 파일을 그대로 두라고 하고, 스위치는 사람이 `/ywr-harness:auto off` 로만 끌 수 있다고 알립니다. subagent 는 막힌 변경을 자신을 부른 쪽에 보고하고, 사람이 있는 메인 세션에서는 그 명령이 필요하다고 사람에게 말하고, 무인 실행에서는 기다리지 말고 막힌 변경을 보고하라고 말합니다. 막는 범위는 그대로입니다. 멤버가 할 일은 없습니다.

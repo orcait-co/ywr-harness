@@ -9,11 +9,13 @@ for its task notification before you edit anything. Then dispose of its findings
   agent. When the notification carries no usage line, record that.
 - The review reads the review canon from `CLAUDE.md`: its `## Review canon` section, or a canon file that `CLAUDE.md`
   imports. It also reads a root `REVIEW.md` from the commit of `origin/HEAD`, never from the working tree. Record the
-  `review canon:` line of the gate emitter. When that line says NOT FOUND, NOT IMPORTED, NOT ON origin/HEAD or NO
-  origin/HEAD, record that the review ran without the review canon. When it says NO HEADING, record that the review
-  may have run without the review canon. When the canon section, the
-  canon file or its import changed during this session, record that nobody verified whether the review read the
-  change. A `REVIEW.md` edit reaches the review only after it lands on the default branch.
+  `review canon:` line that the gate emitter printed last before the review call. For NOT IMPORTED, NOT ON
+  origin/HEAD and NO origin/HEAD, `/ywr-harness:slice-close` adds an import and runs the emitter again before the
+  review, so that last line says `(imported by CLAUDE.md)`. When that last line says NOT FOUND, or one of those three
+  states still stands after the import step, record that the review ran without the review canon. When it says NO
+  HEADING, record that the review may have run without the review canon. When the canon section, the canon file or
+  its import changed during this session, record that nobody verified whether the review read the change. A
+  `REVIEW.md` edit reaches the review only after it lands on the default branch.
 - Every finding gets one of three dispositions: **fixed**; **valid, no action**, whose reason names the open item that
   keeps it; or **false on reading**, whose reason quotes the line that shows it. `/ywr-harness:slice-close` defines
   the three. The severity (`important`, `pre_existing`, `nit` or none) goes in the record and limits the disposition
