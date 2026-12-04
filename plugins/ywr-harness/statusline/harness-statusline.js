@@ -10,7 +10,9 @@
 //   workspace.current_dir, workspace.project_dir (location fallback), cwd (last fallback)
 //   workspace.git_worktree: the linked-worktree name, a string, present only inside a linked
 //     worktree (ywr-harness ADR 0059, ywr-harness spec 0010 §3.1)
-//   context_window.used_percentage, context_window.context_window_size (a session constant)
+//   context_window.used_percentage, context_window.context_window_size (the model window)
+//   context_window.total_input_tokens, version (the host version): they give the size of the context
+//     segment (ywr-harness ADR 0290, ywr-harness spec 0010 §3.1)
 //   rate_limits.{five_hour,seven_day}.used_percentage: the account-wide windows, all the payload
 //     carries. The model-scoped weekly of /usage is not in it, so no weekly renders next to the
 //     model name (ywr-harness ADR 0049)
@@ -18,8 +20,10 @@
 // A key that is absent makes its segment disappear. A segment never renders `0%` for an unmeasured
 // value. Rate-limit keys are missing before the first API response of a session.
 //
-// The model name loses its "(1M context)" suffix because the window size is constant. The size moves
-// next to the percentage (`ctx 24%/1M`), because 24% of 200k and 24% of 1M differ.
+// The model name loses its "(1M context)" suffix. The size moves next to the percentage
+// (`ctx 60%/400k`), because 24% of 200k and 24% of 1M differ. A host from 2.1.336 measures the
+// percentage against the auto-compact window, so the size is derived from the payload, and an
+// older host measures it against the model window (ywr-harness ADR 0290).
 "use strict";
 const fs = require("fs");
 const os = require("os");
@@ -60,6 +64,24 @@ function windowSize(n) {
   }
   if (n >= 1000) return Math.round(n / 1000) + "k";
   return String(n);
+}
+
+// The payload carries no auto-compact window, so the size is derived (ywr-harness ADR 0290, ywr-harness spec 0010 §3.1).
+const AUTOCOMPACT_HOST = [2, 1, 336];
+function contextSize(cw, version) {
+  const m = typeof version === "string" ? /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim()) : null;
+  if (!m) return "";
+  const v = m.slice(1, 4).map(Number);
+  const i = AUTOCOMPACT_HOST.findIndex((x, k) => v[k] !== x);
+  if (i >= 0 && v[i] < AUTOCOMPACT_HOST[i]) return windowSize(cw.context_window_size);
+  const p = cw.used_percentage;
+  const t = cw.total_input_tokens;
+  const ok = (x) => typeof x === "number" && isFinite(x);
+  if (!ok(p) || p < 20 || !ok(t) || t <= 0) return "";
+  const raw = (t * 100) / p;
+  const model = cw.context_window_size;
+  if (ok(model) && model > 0 && raw >= 0.95 * model) return windowSize(model);
+  return windowSize(Number(raw.toPrecision(2)));
 }
 
 // "Opus 5 (1M context)" -> "Opus 5". Only a trailing parenthetical that mentions `context` goes.
@@ -141,7 +163,7 @@ function render(j, ver = pluginVersion()) {
   const effort = (j.effort && j.effort.level) || "";
 
   const cw = j.context_window || {};
-  const size = windowSize(cw.context_window_size);
+  const size = contextSize(cw, j.version);
   const ctxSeg = ctxPct("ctx", cw.used_percentage);
 
   const rl = j.rate_limits || {};

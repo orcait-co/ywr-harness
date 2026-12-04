@@ -220,7 +220,8 @@ textCase('C10 SKILL.md description (frontmatter): the main session calls it once
 // the commit, or the line losing its cloud condition and pushing in every local close.
 textCase('C10b stage 5: a cloud close sends one PushNotification after the commit, the branch push and the close report, none earlier', skill,
   [r`\*\*Cloud push\*\* \(ywr-harness ADR 0268\)`, r`\`CLAUDE_CODE_REMOTE\` is exactly \`true\``,
-    r`After the commit, any push of its branch\s+and the close report, send one \`PushNotification\``, r`Send none\s+earlier in the close\.`],
+    r`After the commit, any push of its branch\s+and the close report, send one \`PushNotification\``, r`Send none\s+earlier in the close\.`,
+    r`A push that a SessionStart hook notice asks for before the next commit is not this push:\s+send it as the notice says \(ywr-harness ADR 0291\)`],
   ['(?i)PushNotification[^.]{0,60}before the commit', '(?i)PushNotification[^.]{0,60}at the ready report'])
 
 // C11: the three disposition buckets (ADR 0163). What can regress silently is a "valid, no action"

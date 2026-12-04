@@ -16,6 +16,12 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.100.5 — 2026-12-04
+
+- 상태바의 컨텍스트 표시가 바뀌었습니다. Claude Code 2.1.336 부터 컨텍스트 퍼센트는 모델 창(1M)이 아니라 auto-compact 창(조직 설정 400K)에 대한 비율입니다. 그런데 상태바는 그 뒤에 모델 창을 붙여 `ctx 41%/1M` 처럼 보여 줬습니다. 실제로는 400K 의 41%, 약 164K 토큰입니다. 이제 상태바는 auto-compact 창을 계산해 `ctx 41%/400k` 처럼 보여 줍니다. 창 크기는 퍼센트가 20% 이상일 때만 붙고, 반올림 때문에 `390k` 나 `410k` 로 보일 수 있습니다. 2.1.336 이전 Claude Code 에서는 예전처럼 `/1M` 을 붙입니다.
+- 클라우드 세션의 `/ywr-harness:slice-close` 는 close 중에 SessionStart 알림이 요청한 push 를 보내도 됩니다. 예전 문구는 close 중에 마지막 알림 외의 push 를 모두 막아서, 알림의 요청과 부딪혔습니다.
+- **수동 조치:** 상태바 설치본은 플러그인 업데이트로 바뀌지 않습니다. 세션에서 `node "${CLAUDE_PLUGIN_ROOT}/statusline/install.mjs"` 실행을 요청해 설치본을 갱신하세요.
+
 ## v0.100.4 — 2026-12-04
 
 - seed `docs/prompts/review-start.md` 가 리뷰 canon 상태를 기록하는 기준이 바뀌었습니다. 예전 문구는 게이트 에미터의 `review canon:` 줄이 `NOT IMPORTED` 이면 "리뷰가 canon 없이 돌았다"고 기록하라고 했습니다. v0.97.0 부터의 문구는 `NOT ON origin/HEAD`, `NO origin/HEAD` 도 같이 적었습니다. 그런데 `/ywr-harness:slice-close` 는 이 세 상태에서 리뷰 전에 import 를 추가하고 에미터를 다시 돌립니다. 그래서 canon 을 읽은 리뷰가 "없이 돌았다"고 기록될 수 있었습니다. 새 문구는 리뷰 직전에 에미터가 마지막으로 찍은 줄을 기록하라고 합니다. 그 줄이 `NOT FOUND` 이거나 import 단계 뒤에도 세 상태 중 하나로 남아 있을 때만 "없이 돌았다"고 기록합니다.

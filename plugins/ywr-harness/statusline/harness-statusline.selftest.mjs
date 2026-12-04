@@ -6,7 +6,9 @@
 // the status line is the one surface where a confident wrong number is read hundreds of times a day
 // without anyone re-checking it. Every absence case below exists for that.
 //
-// Payload fixtures are shaped from a live 2.1.220 payload, not from the docs.
+// Payload fixtures are shaped from a live 2.1.220 payload, not from the docs. The fixtures that expect
+// the model window carry the host version 2.1.335, because a host from 2.1.336 counts the percentage
+// against the auto-compact window (ywr-harness ADR 0290, case K).
 //
 // Patterns are regex sources matched case-insensitively (see toRx in lib/selftest-lib.mjs).
 //
@@ -64,7 +66,7 @@ let n = 0
 const st = (name, fn) => test(`ST${++n} ${name}`, fn)
 const eq = (got, want) => assert.equal(got, want, `got: ${got}`)
 
-const FULL = `{"model":{"display_name":"Opus 5 (1M context)","id":"claude-opus-5[1m]"},
+const FULL = `{"version":"2.1.335","model":{"display_name":"Opus 5 (1M context)","id":"claude-opus-5[1m]"},
  "effort":{"level":"xhigh"},
  "workspace":{"current_dir":"C:/Projects/ywrlabs/ywr-harness"},
  "context_window":{"used_percentage":24,"context_window_size":1000000},
@@ -90,7 +92,7 @@ st('B what IS known still renders', () => eq(b(), 'a/b · Opus 5 · xhigh'))
 // --- C: a real 0 is NOT the same as absent, and must still print --------------------------------
 // The control for B. If the absence rule were implemented as a falsiness check, a genuine 0% would
 // disappear too — and the suite above would still be green.
-const c = () => invokeLine('{"model":{"display_name":"Opus 5"},"workspace":{"current_dir":"C:/a/b"},"context_window":{"used_percentage":0,"context_window_size":200000},"rate_limits":{"five_hour":{"used_percentage":0},"seven_day":{"used_percentage":0}}}')
+const c = () => invokeLine('{"version":"2.1.335","model":{"display_name":"Opus 5"},"workspace":{"current_dir":"C:/a/b"},"context_window":{"used_percentage":0,"context_window_size":200000},"rate_limits":{"five_hour":{"used_percentage":0},"seven_day":{"used_percentage":0}}}')
 st('C a measured 0 renders as 0%', () => assertMatch(c(), { mustMatch: ['ctx 0%/200k'], noNegative: 'the control for B: the zero must PRINT' }))
 st('C measured 0 quota renders too', () => assertMatch(c(), { mustMatch: ['5h 0%', '7d 0%'], noNegative: 'the control for B: the zero must PRINT' }))
 
@@ -108,7 +110,7 @@ st('E a non-context parenthetical is preserved', () =>
 // workspace.git_worktree is a string (the linked-worktree name), as the docs and a captured payload
 // show. The guard is still a type check: any other shape a host might send must vanish, never render
 // as "[object Object]" next to the location.
-const W = `{"model":{"display_name":"Opus 5 (1M context)","id":"claude-opus-5[1m]"},
+const W = `{"version":"2.1.335","model":{"display_name":"Opus 5 (1M context)","id":"claude-opus-5[1m]"},
  "effort":{"level":"xhigh"},
  "workspace":{"current_dir":"C:/Projects/ywrlabs/ywr-harness","git_worktree":"feature-xyz"},
  "context_window":{"used_percentage":24,"context_window_size":1000000},
@@ -287,7 +289,7 @@ st('H an empty version renders no segment at all', () => assertMatch(invokeRende
 // denominator (the Team-plan Fable cap), while the payload carries only the account-wide weekly
 // (five_hour and seven_day, no model-scoped key). ADR 0049 removed the inline form that ADR 0047 added;
 // these cases pin the removal so the parenthetical cannot quietly return.
-const FABLE = `{"model":{"display_name":"Fable 5 (1M context)","id":"claude-fable-5[1m]"},
+const FABLE = `{"version":"2.1.335","model":{"display_name":"Fable 5 (1M context)","id":"claude-fable-5[1m]"},
  "effort":{"level":"xhigh"},
  "workspace":{"current_dir":"C:/Projects/ywrlabs/ywr-harness"},
  "context_window":{"used_percentage":24,"context_window_size":1000000},
@@ -305,6 +307,37 @@ st('J unmeasured weekly -> plain label, no weekly anywhere', () =>
 // A measured 0 is a value, not an absence — and it renders at the TAIL, id-detected model or not.
 st('J a measured 0 renders at the tail as 7d 0%', () =>
   eq(invokeLine('{"model":{"display_name":"Fable 5","id":"claude-fable-5"},"workspace":{"current_dir":"C:/a/b"},"rate_limits":{"seven_day":{"used_percentage":0}}}'), 'a/b · Fable 5 · 7d 0%'))
+
+// --- K: the context size follows the host version (ADR 0290) ---------------------------------------
+// From 2.1.336 the percentage counts against the auto-compact window, which the payload does not
+// carry. The size is total_input_tokens / percentage at two significant digits. The first fixture is a
+// captured 2.1.336 payload shape: 240419 tokens at 60% of a 1M model window.
+const ctxLine = (version, cw) =>
+  invokeLine(`{${version === undefined ? '' : `"version":${JSON.stringify(version)},`}"model":{"display_name":"m"},"workspace":{"current_dir":"a"},"context_window":${JSON.stringify(cw)}}`)
+const cwOf = (used, tokens, size = 1000000) => ({ total_input_tokens: tokens, context_window_size: size, used_percentage: used, remaining_percentage: 100 - used })
+st('K host 2.1.336 at 60% shows the derived 400k window', () => eq(ctxLine('2.1.336', cwOf(60, 240419)), 'a · m · ctx 60%/400k'))
+st('K host 2.1.336 at 20% (the floor) still shows a size', () => eq(ctxLine('2.1.336', cwOf(20, 80000)), 'a · m · ctx 20%/400k'))
+st('K host 2.1.336 below 20% shows the percentage only', () => eq(ctxLine('2.1.336', cwOf(19, 76000)), 'a · m · ctx 19%'))
+st('K a newer host takes the derived size too', () => eq(ctxLine('2.2.0', cwOf(60, 240419)), 'a · m · ctx 60%/400k'))
+// Auto-compact off: the percentage counts against the model window, so the derived size is the model window.
+st('K a derived size of 95% or more of the model window shows the model window', () => eq(ctxLine('2.1.336', cwOf(41, 410000)), 'a · m · ctx 41%/1M'))
+st('K auto-compact off at the 20% floor: 195000 tokens at 20% shows the model window, never 980k', () => eq(ctxLine('2.1.336', cwOf(20, 195000)), 'a · m · ctx 20%/1M'))
+st('K a host that rounds down at the 20% floor: 209000 tokens at 20% shows the model window', () => eq(ctxLine('2.1.336', cwOf(20, 209000)), 'a · m · ctx 20%/1M'))
+st('K a 200k model window shows 200k', () => eq(ctxLine('2.1.336', cwOf(50, 100000, 200000)), 'a · m · ctx 50%/200k'))
+st('K a derived size with no model window keeps the derived size', () => eq(ctxLine('2.1.336', { total_input_tokens: 240419, used_percentage: 60 }), 'a · m · ctx 60%/400k'))
+st('K a host before 2.1.336 shows the model window', () => eq(ctxLine('2.1.335', cwOf(60, 240419)), 'a · m · ctx 60%/1M'))
+st('K an old host shows the model window below 20% too', () => eq(ctxLine('2.0.999', cwOf(10, 100000)), 'a · m · ctx 10%/1M'))
+st('K an absent version shows the percentage only', () => eq(ctxLine(undefined, cwOf(60, 240419)), 'a · m · ctx 60%'))
+st('K an unparseable version shows the percentage only', () => eq(ctxLine('unknown', cwOf(60, 240419)), 'a · m · ctx 60%'))
+st('K a non-string version shows the percentage only', () => eq(ctxLine(2.1, cwOf(60, 240419)), 'a · m · ctx 60%'))
+st('K a non-numeric token count shows the percentage only', () => eq(ctxLine('2.1.336', cwOf(60, '240419')), 'a · m · ctx 60%'))
+st('K a zero token count shows the percentage only', () => eq(ctxLine('2.1.336', cwOf(60, 0)), 'a · m · ctx 60%'))
+st('K an absent token count shows the percentage only', () => eq(ctxLine('2.1.336', { used_percentage: 60, context_window_size: 1000000 }), 'a · m · ctx 60%'))
+st('K no percentage shows no size on any host', () =>
+  eq(ctxLine('2.1.336', { total_input_tokens: 240419, context_window_size: 1000000 }) + ctxLine('2.1.335', { context_window_size: 1000000 }), 'a · ma · m'))
+st('K the colour of the percentage does not depend on the size', () =>
+  assertMatch(invokeRaw('{"version":"2.1.336","model":{"display_name":"m"},"workspace":{"current_dir":"a"},"context_window":{"used_percentage":95,"total_input_tokens":380000,"context_window_size":1000000}}'),
+    { mustMatch: [String.raw`\x1b\[31m95%`], noNegative: 'one band probe; the F cases pin the edges' }))
 
 // --- I: the tab-title head is the ACCOUNT, falling back to location (ADR 0046) -------------------
 // The account (config-dir basename, leading dot stripped) is the one session dimension with no

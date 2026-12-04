@@ -314,7 +314,8 @@ is written **once**, in that commit's message body (ywr-harness ADR 0090).
 - **Cloud push** (ywr-harness ADR 0268): in a cloud session, `CLAUDE_CODE_REMOTE` is exactly `true`. There the
   close report is the point where the session stops for the person. After the commit, any push of its branch
   and the close report, send one `PushNotification` that names the slice and its closed state. Send none
-  earlier in the close. Load the tool first when it is deferred.
+  earlier in the close. A push that a SessionStart hook notice asks for before the next commit is not this push:
+  send it as the notice says (ywr-harness ADR 0291). Load the tool first when it is deferred.
 
 The last item of the record is the point of the whole ritual: a close that does not say what it
 did *not* cover reads as complete coverage.
