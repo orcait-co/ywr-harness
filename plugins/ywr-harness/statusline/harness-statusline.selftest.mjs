@@ -15,7 +15,8 @@
 // Two ways of driving the subject. The stdin cases (A to G) start the script as a child, the way
 // Claude Code does. The module cases (H, I, and the placement case) call the exported functions in this
 // process. The three H cases that read CLAUDE_CONFIG_DIR still start a child, because a variable set in
-// this process would leak into every later case.
+// this process would leak into every later case. The M cases start a child that calls the exported main(),
+// the way the managed statusLine command does.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -352,3 +353,11 @@ st('I a trailing separator and forward slashes still yield the account', () => e
 // for exactly these values.
 st('I a basename that strips to nothing falls back to the location', () => eq(invokeTitle(FULL, { CLAUDE_CONFIG_DIR: '/home/x/.' }), 'ywrlabs/ywr-harness/Opus 5/xhigh'))
 st('I a whitespace-only value falls back to the location', () => eq(invokeTitle(FULL, { CLAUDE_CONFIG_DIR: '   ' }), 'ywrlabs/ywr-harness/Opus 5/xhigh'))
+
+// --- M: main() is the entry of the managed statusLine command (ywr-harness ADR 0292) --------------
+// The managed command loads this file with require() and calls main() in its own process. That run must
+// print the bytes of a direct run, ANSI included, for the same payload and environment.
+const viaMain = () => combined(runNode(['-e', `require(${JSON.stringify(mod)}).main()`], { env: hermeticEnv(), input: FULL }))
+st('M main() called after require() prints the bytes of a direct run', () => eq(viaMain(), invokeRaw(FULL)))
+st('M the export holds main, and a require() alone prints nothing', () =>
+  eq(typeof sl.main + '|' + combined(runNode(['-e', `require(${JSON.stringify(mod)})`], { env: hermeticEnv(), input: FULL })), 'function|'))

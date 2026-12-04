@@ -229,15 +229,14 @@ The hooks degrade the way everything else here does. In `pre-commit` and `post-c
 `node`, `awk`, or emitter is a **reported skip, never a silent pass** — an unparsed emitter would otherwise read as "no gates
 matched", which is the hardest kind of gate failure to notice.
 
-## Status line (user scope)
+## Status line (managed settings)
 
-```
-node "${CLAUDE_PLUGIN_ROOT}/statusline/install.mjs"     # add --dry-run to preview
-```
+There is nothing to install. The org's managed settings carry a `statusLine` command for every member
+(ADR 0292). The command finds `statusline/harness-statusline.js` of the ywr-harness install in your
+config dir and runs it. So the line changes when the plugin updates. It needs `node` on PATH.
 
 **The status line shows only in a terminal.** A cloud session in the Claude app or on the web does
-not show it. In a cloud session (`CLAUDE_CODE_REMOTE=true`) the installer writes nothing, prints
-that notice and exits 3 (ADR 0246). Run it from a local terminal session.
+not show it. In a cloud session (`CLAUDE_CODE_REMOTE=true`) the command ends before it reads a file.
 
 Renders `location · model · effort · ctx N%/SIZE · 5h N% · 7d N% · ywr-harness vX.Y.Z`, dropping
 the model's `(1M context)` suffix — a session constant costing width on every render — in favour
@@ -252,15 +251,14 @@ replaces is retired (ADR 0027) — guide drift detection is spec 0003 §7's job,
 really lived.
 
 **A plugin cannot contribute the main status line**: a plugin's `settings.json` supports only
-`agent` and `subagentStatusLine`. So this ships as canon plus an installer that writes the user's
-own config dir — `CLAUDE_CONFIG_DIR` when set, else `~/.claude` (ADR 0016, ADR 0046). Run it once per machine; it is not applied automatically, and nothing
-detects a machine that never ran it.
+`agent` and `subagentStatusLine`. Managed settings can, and their value wins over the
+`statusLine` of your own settings. A personal status line no longer shows. The `statusLine` that an
+earlier installer wrote into your `settings.json` does nothing now. You can leave it or delete it.
 
-The installer separates its two effects because they carry different risk. The script is TOOLCHAIN,
-overwritten on every run. The `statusLine` setting follows ADR 0015's rule — written when absent,
-left alone when already ours, **refused** when it points anywhere else. `settings.json` is parsed
-and re-emitted so unrelated keys survive; a file that does not parse is a hard refusal that prints
-the snippet to add by hand.
+Outside this org's managed settings, nothing delivers the line. You can set `statusLine` in your own
+`settings.json` to `node "<installPath>/statusline/harness-statusline.js"`, where `<installPath>` comes from
+`<config dir>/plugins/installed_plugins.json`. That path holds the plugin version, so update it after each
+plugin update.
 
 A key the payload does not carry **removes its segment** — never `0%`. Unmeasured and zero are
 different states, and rate-limit keys are legitimately absent on a session's first render, before
@@ -298,12 +296,10 @@ measurement.
   MCP server. The member also found a suspended `bash` of the Bash tool. The status line starts a
   process after each reply, also in a session that runs no command. On Windows with Git Bash,
   Claude Code runs the status line through Git Bash.
-- **To start fewer processes, switch the status line off.** Delete the `statusLine` key from
-  `settings.json` in your config dir. On Claude Code 2.1.327 or later you can type `/statusline
-  delete` instead. An earlier version writes to `~/.claude/settings.json` when `CLAUDE_CONFIG_DIR`
-  names another folder. The command asks Claude to make the edit, so use it before a stop, not
-  during one. Run the installer again to switch the line on. This lowers the risk and does not
-  remove it.
+- **You cannot switch the status line off yourself.** Managed settings deliver it, and a member
+  setting does not turn a managed status line off. If your sessions stop, tell the owner of the
+  harness. The owner can remove the status line from the managed settings for the whole org. That
+  lowers the risk and does not remove it.
 - **Do not resume a suspended process by hand.** A security product can hold a process on purpose,
   and a resume goes around that check. Do not end the process either until the administrator of
   that product answers. Nobody tested what such a product does when its held process is ended.
@@ -407,7 +403,7 @@ is the suite engine of both runners (ADR 0231) — import them, do not run them.
 
 - `node` 24.22.3 or later (ADR 0220, ADR 0275; older versions get the prerequisite band) — runs every hook in the table above (`hooks/*.mjs`, with the shared `hooks/hook-lib.mjs`; Node
   costs ~70 ms per hook call against ~780 ms for pwsh, ADR 0116), the skills' scripts (`harness-init`,
-  `report-issue`), the status line installer, `manifest-gate.mjs` and the
+  `report-issue`), the managed status line, `manifest-gate.mjs` and the
   workflow corpus gate `scripts/workflow-gates.mjs`. Absent `node`: those hooks cannot
   start on a member machine — the host reports a hook error and never a blocked call, since no
   hook can block; the selftest runner is itself a Node program, so it does not start without `node`.

@@ -822,8 +822,8 @@ const child = (pieces, code, { throwFirst = false } = {}) => (arg, done) => {
      F.calls.run.some(a => PW.test(a.join(' '))), F.calls.append.length, F.calls.invalidate.length, bandF === NEXT_BAND],
     [false, false, false, false, false, false, 0, 0, true])
   // the node entry says what an old or missing node costs now that the skill scripts are Node scripts
-  eq('PW3 node texts: a missing node names the skill scripts and the statusline installer; an old node names the hooks and skill scripts, requires 24.22.3 and claims no failure',
-    [T.node.uses.includes('ywr-harness:harness-init'), T.node.uses.includes('ywr-harness:report-issue'), T.node.uses.includes('statusline installer'),
+  eq('PW3 node texts: a missing node names the skill scripts and the managed status line; an old node names the hooks and skill scripts, requires 24.22.3 and claims no failure',
+    [T.node.uses.includes('ywr-harness:harness-init'), T.node.uses.includes('ywr-harness:report-issue'), T.node.uses.includes('managed status line shows nothing'),
      T.node.oldUses.includes('hooks and skill scripts below 24.22.3'), T.node.oldUses.includes('requires 24.22.3'), /fail|error/i.test(T.node.oldUses)],
     [true, true, true, true, true, false])
 }

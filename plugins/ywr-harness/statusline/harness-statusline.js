@@ -1,9 +1,9 @@
 // ywr-harness statusline — location · model · effort · context% · rate-limit% · installed
 // plugin version, plus terminal tab-title sync.
 //
-// Canon of the statusline (ywr-harness ADR 0010/0016). `install.mjs` copies it to the user scope and
-// overwrites the copy on every run, so fix it here and never in the installed copy. A plugin cannot
-// contribute the main status line, which is why it ships with an installer (ywr-harness ADR 0016).
+// Canon of the statusline (ywr-harness ADR 0010/0016). A plugin cannot contribute the main status line,
+// so the managed statusLine command finds this file in the installed plugin and calls main()
+// (ywr-harness ADR 0292). A direct `node harness-statusline.js` run renders the same line.
 //
 // The payload arrives as JSON on stdin. The keys used:
 //   model.display_name, model.id (display fallback), effort.level
@@ -196,10 +196,9 @@ function tabTitle(r, env = process.env) {
   return `${head}/${r.model}${r.effort ? "/" + r.effort : ""}`;
 }
 
-// Exported for the selftest, which asserts on render() directly.
-module.exports = { render, stripContextSuffix, windowSize, seg, pluginVersion, claudeDir, accountLabel, tabTitle, PLUGIN_LABEL };
-
-if (require.main === module) {
+// Reads the payload from stdin, writes the line to stdout and sets the tab title. The managed command calls it
+// in its own process, so a render starts one node (ywr-harness ADR 0292).
+function main() {
   let raw = "";
   process.stdin.on("data", (d) => (raw += d));
   process.stdin.on("end", () => {
@@ -226,3 +225,8 @@ if (require.main === module) {
   process.stdout.write(r.line);
   });
 }
+
+// render() is exported for the selftest, which asserts on it directly.
+module.exports = { main, render, stripContextSuffix, windowSize, seg, pluginVersion, claudeDir, accountLabel, tabTitle, PLUGIN_LABEL };
+
+if (require.main === module) main();

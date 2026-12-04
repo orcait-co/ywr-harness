@@ -58,7 +58,6 @@
     "skills/harness-init/init.selftest.mjs": ["skills/harness-init/init.mjs", "scripts/harness_git.mjs", "skills/harness-init/placement.mjs", ".claude-plugin/plugin.json", "skills/harness-init/templates/**"],
     "skills/report-issue/report-issue.selftest.mjs": ["skills/report-issue/report-issue.mjs", "skills/report-issue/SKILL.md", ".claude-plugin/plugin.json", "skills/harness-init/init.mjs", "scripts/harness_git.mjs", "skills/harness-init/placement.mjs", "skills/harness-init/templates/**", "hooks/session-start-scaffold-refresh-nudge.mjs", "hooks/hook-lib.mjs"],
     "skills/slice-close/slice-close.selftest.mjs": ["skills/slice-close/SKILL.md", "skills/slice-close/reference.md", "skills/verify/procedure.md", "skills/verify/SKILL.md"],
-    "statusline/harness-statusline.selftest.mjs": ["statusline/harness-statusline.js"],
-    "statusline/install.selftest.mjs": ["statusline/install.mjs", "statusline/harness-statusline.js", "hooks/hook-lib.mjs", "scripts/harness_git.mjs"]
+    "statusline/harness-statusline.selftest.mjs": ["statusline/harness-statusline.js"]
   }
 }
