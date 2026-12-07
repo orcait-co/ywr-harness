@@ -26,7 +26,7 @@
 // It keeps its own `unhandledRejection` counter (case Z1), so it removes that listener and its crash
 // listener when it ends, and the node:test harness sees neither. A throw inside the probe that no case
 // catches prints the rows gathered so far and a `FAIL [PR0 ...]` line, and exits 1.
-// The META cases are `PR3`, `PR4` and `PR5`. The Node pins of ywr-harness ADR 0275 decision 6 must equal the shipped
+// The META cases are `PR3`, `PR4`, `PR5` and `PR11`. The Node pins of ywr-harness ADR 0275 decision 6 must equal the shipped
 // minimum: PR6 reads the template workflow. PR7 to PR9 read the canon workflows and the parity Dockerfile, in the canon
 // shape only. PR10 is the reported skip outside it. No case reads the cloud setup script, which lives outside the repo.
 import { test } from 'node:test'
@@ -906,29 +906,83 @@ test(`PR4 META: the probe reported at least ${minCases} cases`, () => {
 // ---- the Node pins agree with the shipped minimum (ywr-harness ADR 0275 decision 6) ---------------------------
 // Each setup-node step's own block names `node-version` equal to the minimum (ywr-harness ADR 0275 decision 3). Only
 // the step that sets up a repo's own Node takes `node-version-file`, with the resolver's output (ywr-harness ADR 0177).
-// A line reader of plain block keys, the shape that ci-enabled-plugins WS3 enforces; no YAML parser runs.
+// A line reader of plain block keys, the shape that ci-enabled-plugins WS3 enforces; no YAML parser runs. It reads
+// each `steps:` list item by its key column, so a block scalar's text and a nested map never count as a step key. A
+// pin counts only as a first-level key under the step's own `with:`. A `node-version-file` step needs an earlier
+// step of the same `steps:` list whose own key is `id: node` (ywr-harness ADR 0177). A setup-node `uses` line
+// outside such a step is refused.
 const NODE_MIN = M.TOOLS.find(t => t.name === 'node').min.join('.')
 const OWN_NODE_FILE = '${{ steps.node.outputs.file }}'
 const indentOf = l => /^\s*/.exec(l)[0].length
-const scalar = s => s.replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2')
+const scalar = s => s.replace(/(^|\s+)#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2')
+const skip = l => l.trim() === '' || l.trim().startsWith('#')
+// `key: value` or `- key: value`, with the column of the key.
+const keyLine = l => {
+  const m = /^(\s*)(-\s+)?([A-Za-z_][\w-]*):(?:\s+(.*))?$/.exec(l)
+  return m && { col: m[1].length + (m[2] ? m[2].length : 0), key: m[3], value: scalar(m[4] ?? '') }
+}
+const isSetupUses = k => !!k && k.key === 'uses' && /^actions\/setup-node@/.test(k.value)
+// Each item of each `steps:` list: its line range, its key column and its own keys.
+function stepItems(lines) {
+  const lists = []
+  lines.forEach((l, i) => {
+    const k = keyLine(l)
+    if (!k || k.key !== 'steps' || k.value !== '') return
+    let j = i + 1
+    while (j < lines.length && skip(lines[j])) j++
+    if (j >= lines.length || !/^\s*-(\s|$)/.test(lines[j]) || indentOf(lines[j]) < k.col) return
+    const d = indentOf(lines[j])
+    const items = []
+    while (j < lines.length) {
+      if (skip(lines[j])) { j++; continue }
+      if (indentOf(lines[j]) !== d || !/^\s*-(\s|$)/.test(lines[j])) break
+      const start = j
+      let end = j + 1
+      while (end < lines.length && (skip(lines[end]) || indentOf(lines[end]) > d)) end++
+      const first = keyLine(lines[start])
+      let keyCol = first ? first.col : -1
+      if (keyCol < 0) { const n = lines.slice(start + 1, end).find(x => !skip(x)); keyCol = n ? indentOf(n) : -1 }
+      const keys = []
+      for (let x = start; x < end; x++) {
+        if (skip(lines[x])) continue
+        const kk = keyLine(lines[x])
+        if (kk && kk.col === keyCol && (x === start || indentOf(lines[x]) === keyCol)) keys.push({ line: x, ...kk })
+      }
+      items.push({ start, end, keyCol, keys })
+      j = end
+    }
+    lists.push(items)
+  })
+  return lists
+}
 function pinVerdict(text, min) {
   const lines = text.split(/\r?\n/)
   const steps = []
-  lines.forEach((l, i) => {
-    const u = /^(\s*)(-\s+)?uses:\s+actions\/setup-node@/.exec(l)
-    if (!u) return
-    const dash = u[2] ? u[1].length : u[1].length - 2
-    const block = []
-    for (let j = i + 1; j < lines.length; j++) {
-      if (lines[j].trim() !== '' && indentOf(lines[j]) <= dash) break
-      block.push(lines[j])
-    }
-    const pins = block.map(b => /^\s+node-version:\s*(.*)$/.exec(b)).filter(Boolean).map(x => scalar(x[1]))
-    const files = block.map(b => /^\s+node-version-file:\s*(.*)$/.exec(b)).filter(Boolean).map(x => scalar(x[1]))
-    const ok = (pins.length === 1 && files.length === 0 && pins[0] === min) ||
-      (pins.length === 0 && files.length === 1 && files[0] === OWN_NODE_FILE)
-    steps.push({ line: i + 1, pins, files, ok })
-  })
+  const seen = new Set()
+  for (const items of stepItems(lines)) {
+    items.forEach((st, n) => {
+      const uses = st.keys.find(isSetupUses)
+      if (!uses) return
+      seen.add(uses.line)
+      const firstLevel = []
+      for (const w of st.keys.filter(k => k.key === 'with' && k.value === '')) {
+        let col = -1
+        for (let j = w.line + 1; j < st.end && (skip(lines[j]) || indentOf(lines[j]) > st.keyCol); j++) {
+          if (skip(lines[j])) continue
+          if (col < 0) col = indentOf(lines[j])
+          const kk = keyLine(lines[j])
+          if (kk && kk.col === col && indentOf(lines[j]) === col) firstLevel.push(kk)
+        }
+      }
+      const pins = firstLevel.filter(k => k.key === 'node-version').map(k => k.value)
+      const files = firstLevel.filter(k => k.key === 'node-version-file').map(k => k.value)
+      const resolver = items.slice(0, n).some(p => p.keys.some(k => k.key === 'id' && k.value === 'node'))
+      const ok = (pins.length === 1 && files.length === 0 && pins[0] === min) ||
+        (pins.length === 0 && files.length === 1 && files[0] === OWN_NODE_FILE && resolver)
+      steps.push({ line: uses.line + 1, pins, files, resolver, ok })
+    })
+  }
+  lines.forEach((l, i) => { if (isSetupUses(keyLine(l)) && !seen.has(i)) steps.push({ line: i + 1, orphan: true, ok: false }) })
   return { steps, bad: steps.filter(s => !s.ok) }
 }
 const pinOk = v => v.steps.length > 0 && v.bad.length === 0
@@ -936,18 +990,54 @@ const pinText = v => `min=${NODE_MIN} setup-node steps=${v.steps.length}; refuse
 const readText = p => fs.readFileSync(p, 'utf8')
 const isFile = p => { try { return fs.statSync(p).isFile() } catch { return false } }
 
+// A workflow of one job `a` whose `steps:` list holds the given step lines.
+const wf = body => `jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n${body}`
 test('PR5 META: the pin reader refuses a drifted value, a missing pin, a stray pin and a foreign node-version-file', () => {
   const step = (v, uses = 'actions/setup-node') => `      - name: s\n        uses: ${uses}@${'a'.repeat(40)} # v7.2.0\n        with:\n${v}\n`
   const pin = `          node-version: "${NODE_MIN}" # pin`
-  const good = pinVerdict(step(pin), NODE_MIN)
-  const own = pinVerdict(step(`          node-version-file: ${OWN_NODE_FILE}`), NODE_MIN)
-  const drift = pinVerdict(step('          node-version: "24.22.2"'), NODE_MIN)
-  const none = pinVerdict(step('          cache: npm'), NODE_MIN)
-  const stray = pinVerdict(step(pin) + step('          cache: npm') + step(pin, 'some/other-action'), NODE_MIN)
-  const foreign = pinVerdict(step('          node-version-file: .nvmrc'), NODE_MIN)
-  const dashed = pinVerdict(`      - uses: actions/setup-node@${'a'.repeat(40)}\n        with:\n${pin}\n      - run: x\n`, NODE_MIN)
+  const v = body => pinVerdict(wf(body), NODE_MIN)
+  const good = v(step(pin))
+  const resolverStep = '      - name: r\n        id: node\n        run: x\n'
+  const own = v(resolverStep + step(`          node-version-file: ${OWN_NODE_FILE}`))
+  const drift = v(step('          node-version: "24.22.2"'))
+  const none = v(step('          cache: npm'))
+  const stray = v(step(pin) + step('          cache: npm') + step(pin, 'some/other-action'))
+  const foreign = v(step('          node-version-file: .nvmrc'))
+  const dashed = v(`      - uses: actions/setup-node@${'a'.repeat(40)}\n        with:\n${pin}\n      - run: x\n`)
   assert.ok(pinOk(good) && pinOk(own) && pinOk(dashed) && !pinOk(drift) && !pinOk(none) && !pinOk(stray) && !pinOk(foreign) &&
     !pinOk(pinVerdict('on: push\n', NODE_MIN)), [good, own, dashed, drift, none, stray, foreign].map(pinText).join(' | '))
+})
+
+test('PR11 META: the pin reader reads step keys only, a first-level with pin and a same-list id: node resolver', () => {
+  const sha = 'a'.repeat(40)
+  const pin = `          node-version: "${NODE_MIN}"`
+  const file = `          node-version-file: ${OWN_NODE_FILE}`
+  const v = body => pinVerdict(wf(body), NODE_MIN)
+  const setup = (inner, head = '      - name: s\n        ') => `${head}uses: actions/setup-node@${sha}\n        with:\n${inner}\n`
+  const resolver = '      - name: r\n        id: node\n        run: x\n'
+  const quoted = q => v(`      - name: s\n        uses: ${q}actions/setup-node@${sha}${q}\n        with:\n          node-version: "24.22.2"\n`)
+  const all = {
+    dq: quoted('"'), sq: quoted("'"),
+    quotedOk: v(`      - uses: 'actions/setup-node@${sha}'\n        with:\n${pin}\n`),
+    envOnly: v(`      - name: s\n        uses: actions/setup-node@${sha}\n        env:\n${pin}\n`),
+    envAndWith: v(`      - name: s\n        uses: actions/setup-node@${sha}\n        env:\n          node-version: "24.22.2"\n        with:\n${pin}\n`),
+    withFirst: v(`      - with:\n${pin}\n        uses: actions/setup-node@${sha}\n`),
+    withComment: v(`      - uses: actions/setup-node@${sha}\n        with: # pin\n${pin}\n`),
+    nested: v(`      - uses: actions/setup-node@${sha}\n        with:\n          env:\n  ${pin}\n`),
+    wideDash: v(`      -   name: s\n          uses: actions/setup-node@${sha}\n          with:\n  ${pin}\n`),
+    noResolver: v(setup(file)),
+    lateResolver: v(setup(file) + resolver),
+    otherId: v('      - name: r\n        id: nodes\n        run: x\n' + setup(file)),
+    scriptId: v('      - name: r\n        run: |\n          id: node\n' + setup(file)),
+    otherJob: pinVerdict(`jobs:\n  a:\n    steps:\n${resolver}  b:\n    steps:\n${setup(file)}`, NODE_MIN),
+    sameList: v(resolver + setup(file)),
+    orphan: pinVerdict(`jobs:\n  a:\n    uses: actions/setup-node@${sha}\n`, NODE_MIN),
+  }
+  const want = { dq: false, sq: false, quotedOk: true, envOnly: false, envAndWith: true, withFirst: true, withComment: true, nested: false,
+    wideDash: true, noResolver: false, lateResolver: false, otherId: false, scriptId: false, otherJob: false, sameList: true, orphan: false }
+  const got = Object.fromEntries(Object.entries(all).map(([k, x]) => [k, pinOk(x)]))
+  assert.ok(all.dq.steps.length === 1 && all.sq.steps.length === 1 && JSON.stringify(got) === JSON.stringify(want),
+    Object.entries(all).filter(([k]) => got[k] !== want[k]).map(([k, x]) => `${k}: ${pinText(x)}`).join(' | ') || 'step counts')
 })
 
 const tplYml = path.join(here, '../skills/harness-init/templates/.github/workflows/harness-gates.yml')
