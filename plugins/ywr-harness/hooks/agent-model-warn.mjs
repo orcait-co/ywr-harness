@@ -12,7 +12,8 @@
 //
 // Effort clause: speaks when `tool_input.effort`, trimmed and case-insensitive, equals `xhigh` or `max`,
 // on every `subagent_type`. A per-call effort overrides the pinned effort (ywr-harness ADR 0127).
-// A call that matches on both gets one banner. Haiku 4.5 takes no effort (ywr-harness fact 101).
+// A call that matches on both gets one banner. The clause does not read the model (ywr-harness ADR 0127).
+// It speaks on a Haiku 4.5 spawn too, which takes no effort. Haiku 5.5 takes one (ywr-harness fact 101).
 // low, medium and high are the role levels and stay silent. A per-call effort below the pin is not
 // policed, because that needs each repo's agent pins.
 //

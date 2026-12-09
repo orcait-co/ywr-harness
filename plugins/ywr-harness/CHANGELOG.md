@@ -16,6 +16,10 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.101.2 — 2026-12-09
+
+- 멤버에게 보이는 변화는 없습니다. 에이전트 모델 경고 훅(`hooks/agent-model-warn.mjs`)의 주석 한 줄을 보강했습니다. effort 경고가 모델을 읽지 않는다는 점과, Haiku 4.5 는 effort 를 받지 않고 Haiku 5.5 는 받는다는 점을 적었습니다. 훅의 동작은 그대로입니다.
+
 ## v0.101.1 — 2026-12-07
 
 - 멤버에게 보이는 변화는 없습니다. 플러그인 자체 검사(`hooks/prerequisites.selftest.mjs`)의 Node 버전 고정 확인이 더 엄격해졌습니다. 따옴표로 감싼 `uses` 값도 `setup-node` 단계로 읽고, 단계의 `env:` 아래 `node-version` 은 고정값으로 세지 않으며, `node-version-file` 단계 앞에 `id: node` 단계가 있는지 확인합니다.
