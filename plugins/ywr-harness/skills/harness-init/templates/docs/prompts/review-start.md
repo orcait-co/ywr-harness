@@ -16,6 +16,11 @@ for its task notification before you edit anything. Then dispose of its findings
   HEADING, record that the review may have run without the review canon. When the canon section, the canon file or
   its import changed during this session, record that nobody verified whether the review read the change. A
   `REVIEW.md` edit reaches the review only after it lands on the default branch.
+- Read the review reply for its line about `REVIEW.md` (ywr-harness ADR 0294). The `review canon:` line shows only
+  that the default branch holds the file. When the reply says that the review did not follow `REVIEW.md`, quote that
+  line and record that the review ran without the review canon. A cloud session can show this case. Tell the person
+  in the ready report. When the emitter read `(read by /code-review from origin/HEAD)` and the reply says nothing
+  about `REVIEW.md`, record that. The close goes on.
 - Every finding gets one of three dispositions: **fixed**; **valid, no action**, whose reason names the open item that
   keeps it; or **false on reading**, whose reason quotes the line that shows it. `/ywr-harness:slice-close` defines
   the three. The severity (`important`, `pre_existing`, `nit` or none) goes in the record and limits the disposition

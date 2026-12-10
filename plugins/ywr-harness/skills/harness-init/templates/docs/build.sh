@@ -10,6 +10,6 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-command -v node >/dev/null 2>&1 || { echo "Node를 찾을 수 없습니다 (Node 24.22.3 이상이 PATH에 있어야 합니다)." >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo "Node를 찾을 수 없습니다 (Node 24.24.0 이상이 PATH에 있어야 합니다)." >&2; exit 1; }
 
 exec node "$here/build_docs.mjs"

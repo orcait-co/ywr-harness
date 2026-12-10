@@ -86,9 +86,9 @@ const BAD = new RegExp('[' + ch(0) + '-' + ch(0x1f) + ch(0x7f) + ch(0x85) + ch(0
 // Pure half
 // ---------------------------------------------------------------------------------------------
 
-eq('PR1 TOOLS: node alone as shipped; min 24.22.3; its winget id (python left the list, ywr-harness ADR 0223)',
+eq('PR1 TOOLS: node alone as shipped; min 24.24.0; its winget id (python left the list, ywr-harness ADR 0223)',
   SHIPPED,
-  [['node'], [[24, 22, 3]], ['OpenJS.NodeJS.LTS']])
+  [['node'], [[24, 24, 0]], ['OpenJS.NodeJS.LTS']])
 eq('PR2 constants: COMMAND, probe timeout, winget up-to-date code 0x8A15002B',
   [M.COMMAND, M.PROBE_TIMEOUT_MS, M.WINGET_UP_TO_DATE], ['ywr-harness:setup', 15000, 2316632107])
 
@@ -103,7 +103,7 @@ eq('P5 parseVersion: a line with only major.minor gives two numbers', [M.parseVe
 
 // V: verdictOf
 const run = (exitCode, stdout = '', stderr = '') => ({ result: { exitCode, stdout, stderr } })
-eq('V1 verdictOf: exit 0 + node 24.22.3 with CRLF -> ok 24.22.3', M.verdictOf(T.node, run(0, 'v24.22.3\r\n')), { state: 'ok', version: '24.22.3' })
+eq('V1 verdictOf: exit 0 + node 24.24.0 with CRLF -> ok 24.24.0', M.verdictOf(T.node, run(0, 'v24.24.0\r\n')), { state: 'ok', version: '24.24.0' })
 eq('V2 verdictOf: exit 9009 (Windows "not recognized") -> missing', M.verdictOf(T.node, run(9009)), { state: 'missing' })
 eq('V3 verdictOf: any non-zero exit is missing (the Store python alias)', [1, 127, 49].map(c => M.verdictOf(T.python, run(c, '', 'Python was not found')).state), ['missing', 'missing', 'missing'])
 eq('V4 verdictOf: a rejection whose message holds ENOENT: Command not found -> missing',
@@ -118,12 +118,14 @@ eq('V7 verdictOf: python 3.8 -> old; 3.9 -> ok; 3.13 -> ok; 2.7 on stderr -> old
    M.verdictOf(T.python, run(0, '', 'Python 2.7.18')), M.verdictOf(T.python, run(0, 'Python 4.0.0'))],
   [{ state: 'old', version: '3.8' }, { state: 'ok', version: '3.9' }, { state: 'ok', version: '3.13' }, { state: 'old', version: '2.7' }, { state: 'ok', version: '4.0' }])
 eq('V8 verdictOf: python boundary 3.9 ok, 3.8 old (a bare version line)', [M.verdictOf(T.python, run(0, '3.9.0')).state, M.verdictOf(T.python, run(0, '3.8.9')).state], ['ok', 'old'])
-eq('V9 verdictOf: node minimum 24.22.3 (ywr-harness ADR 0275): 0.10.48, 22.0.0, 24.21.9 and the patch levels 24.22.1 and 24.22.2 old; 24.22.3, 24.23.0 and 26.0.0 ok',
-  ['v0.10.48', 'v22.0.0', 'v24.21.9', 'v24.22.1', 'v24.22.2', 'v24.22.3', 'v24.23.0', 'v26.0.0'].map(s => M.verdictOf(T.node, run(0, s))),
-  [{ state: 'old', version: '0.10.48' }, { state: 'old', version: '22.0.0' }, { state: 'old', version: '24.21.9' }, { state: 'old', version: '24.22.1' }, { state: 'old', version: '24.22.2' },
-   { state: 'ok', version: '24.22.3' }, { state: 'ok', version: '24.23.0' }, { state: 'ok', version: '26.0.0' }])
-eq('V9b verdictOf: a node line with only major.minor counts the patch as 0: 24.22 old, 24.23 ok',
-  [M.verdictOf(T.node, run(0, 'v24.22')), M.verdictOf(T.node, run(0, 'v24.23'))], [{ state: 'old', version: '24.22' }, { state: 'ok', version: '24.23' }])
+eq('V9 verdictOf: node minimum 24.24.0 (ywr-harness ADR 0295): 0.10.48, 22.0.0, 24.22.3, 24.23.0 and 24.23.9 old; 24.24.0, 24.24.1, 24.25.0 and 26.0.0 ok',
+  ['v0.10.48', 'v22.0.0', 'v24.22.3', 'v24.23.0', 'v24.23.9', 'v24.24.0', 'v24.24.1', 'v24.25.0', 'v26.0.0'].map(s => M.verdictOf(T.node, run(0, s))),
+  [{ state: 'old', version: '0.10.48' }, { state: 'old', version: '22.0.0' }, { state: 'old', version: '24.22.3' }, { state: 'old', version: '24.23.0' }, { state: 'old', version: '24.23.9' },
+   { state: 'ok', version: '24.24.0' }, { state: 'ok', version: '24.24.1' }, { state: 'ok', version: '24.25.0' }, { state: 'ok', version: '26.0.0' }])
+eq('V9b verdictOf: a node line with only major.minor counts the patch as 0: 24.23 old, 24.24 ok',
+  [M.verdictOf(T.node, run(0, 'v24.23')), M.verdictOf(T.node, run(0, 'v24.24'))], [{ state: 'old', version: '24.23' }, { state: 'ok', version: '24.24' }])
+eq('V9c verdictOf: the patch number still decides against a minimum with a patch above 0 (ywr-harness ADR 0275): 24.22.2 old, 24.22.3 ok',
+  [M.verdictOf({ ...T.node, min: [24, 22, 3] }, run(0, 'v24.22.2')).state, M.verdictOf({ ...T.node, min: [24, 22, 3] }, run(0, 'v24.22.3')).state], ['old', 'ok'])
 eq('V10 verdictOf: exit 0 with an unparseable version -> ok, version null (even for a tool with a minimum)',
   [M.verdictOf(T.node, run(0, 'weird output')), M.verdictOf(T.python, run(0, '', ''))], [{ state: 'ok', version: null }, { state: 'ok', version: null }])
 eq('V11 verdictOf: a malformed outcome is unknown',
@@ -175,17 +177,17 @@ eq('V11 verdictOf: a malformed outcome is unknown',
   // claim no failure; a missing or another old tool beside it keeps the failure band.
   const soft = M.needsOf([{ state: 'old', version: '20.11' }])
   const softNote = M.noteText(soft), softBand = M.bandText(soft)
-  eq('B12 old node: the note names 20.11 below 24.22.3 and the untested hooks, not a hook error; a node-only band claims no failure; a missing python beside it keeps the failure band',
-    [softNote.includes('`node` 20.11 is older than the 24.22.3'), softNote.includes('nobody tested'), softNote.includes('report a hook error'), ASCII.test(softNote),
-     softBand.includes('node 20.11 (24.22.3 ' + K_NEED + ')'), softBand.includes('동작하지'), softBand.includes('/ywr-harness:setup'),
+  eq('B12 old node: the note names 20.11 below 24.24.0 and the untested hooks, not a hook error; a node-only band claims no failure; a missing python beside it keeps the failure band',
+    [softNote.includes('`node` 20.11 is older than the 24.24.0'), softNote.includes('nobody tested'), softNote.includes('report a hook error'), ASCII.test(softNote),
+     softBand.includes('node 20.11 (24.24.0 ' + K_NEED + ')'), softBand.includes('동작하지'), softBand.includes('/ywr-harness:setup'),
      M.bandText(M.needsOf([{ state: 'old', version: '20.11' }, { state: 'missing' }])).includes('동작하지'),
      T.node.uses.includes('subagent stop')],
     [true, true, false, true, true, false, true, true, false])
 
   // B13. a patch-level old node: the band and the note name the full version and the three-number minimum.
-  const patchOld = M.needsOf([M.verdictOf(T.node, run(0, 'v24.22.1'))])
-  eq('B13 old node 24.22.1: the band reads `node 24.22.1 (24.22.3 <Korean needs>)`, the note names 24.22.1 below 24.22.3',
-    [M.bandText(patchOld).includes('node 24.22.1 (24.22.3 ' + K_NEED + ')'), M.noteText(patchOld).includes('`node` 24.22.1 is older than the 24.22.3'), M.noteText(patchOld).includes('requires 24.22.3')],
+  const patchOld = M.needsOf([M.verdictOf(T.node, run(0, 'v24.22.3'))])
+  eq('B13 old node 24.22.3: the band reads `node 24.22.3 (24.24.0 <Korean needs>)`, the note names 24.22.3 below 24.24.0',
+    [M.bandText(patchOld).includes('node 24.22.3 (24.24.0 ' + K_NEED + ')'), M.noteText(patchOld).includes('`node` 24.22.3 is older than the 24.24.0'), M.noteText(patchOld).includes('requires 24.24.0')],
     [true, true, true])
 
   eq('B9 manualText: Windows gives one backticked winget line per tool, in order',
@@ -303,7 +305,7 @@ function capture(registerFn) {
 const SENT = { sentinel: 'next-result' }
 const NEXT_BAND = { sentinel: 'next-band' }
 const OKS = {
-  node: { exitCode: 0, stdout: 'v24.22.3\n', stderr: '' },
+  node: { exitCode: 0, stdout: 'v24.24.0\n', stderr: '' },
   python: { exitCode: 0, stdout: 'Python 3.13.13\n', stderr: '' },
   winget: { exitCode: 0, stdout: 'v1.12.0\n', stderr: '' },
 }
@@ -378,7 +380,7 @@ const bandText = n => n.children[0].children[0]
     [true, 1, true, ['node', 'python'], true])
   const bandNow = await E.hook('ui.render')(E.$, bandEv(), nextWith(NEXT_BAND))
   eq('S2 ui.render: before the probes finish the band hook passes next(e) through', bandNow, NEXT_BAND)
-  gates.node({ exitCode: 0, stdout: 'v24.22.3', stderr: '' }); gates.python({ exitCode: 0, stdout: 'Python 3.13.13', stderr: '' })
+  gates.node({ exitCode: 0, stdout: 'v24.24.0', stderr: '' }); gates.python({ exitCode: 0, stdout: 'Python 3.13.13', stderr: '' })
   eq('S3 session.start: the hook returns the very object next resolved to', (await p) === SENT, true)
   await tick()
   eq('S4 session.start: both ok -> no append, no invalidate', [E.calls.append.length, E.calls.invalidate.length], [0, 0])
@@ -413,7 +415,7 @@ const bandText = n => n.children[0].children[0]
   const E = fakeEngine({ by: { python: { exitCode: 9009, stdout: '', stderr: '' }, node: { exitCode: 0, stdout: 'v20.11.1', stderr: '' } } })
   await E.hook('session.start')(E.$, startEv, nextWith(SENT)); await tick()
   eq('S13 session.start: exit 9009 is missing and node 20.11.1 is old; the note names both',
-    [E.calls.append.length, E.calls.append[0].message.content[0].text.includes('`python` is not on PATH'), E.calls.append[0].message.content[0].text.includes('`node` 20.11.1 is older than the 24.22.3')],
+    [E.calls.append.length, E.calls.append[0].message.content[0].text.includes('`python` is not on PATH'), E.calls.append[0].message.content[0].text.includes('`node` 20.11.1 is older than the 24.24.0')],
     [1, true, true])
 }
 
@@ -567,7 +569,7 @@ const noSpawn = () => { throw new Error('spawn must not be called') }
   eq('C4 setup: an env.get that throws reads as not Windows (manual commands, no spawn)', [r2.text.includes(M.manualText(need, false)), spawned(F)], [true, []])
   const G = fakeEngine({ os: null, by: { node: enoent('node') }, spawnImpl: noSpawn })
   eq('C5 setup: OS unset is not Windows', [(await runCmd(G)).text.includes(M.manualText(need, false)), spawned(G)], [true, []])
-  const H = fakeEngine({ os: 'Darwin', by: { node: { exitCode: 0, stdout: 'v24.22.3', stderr: '' }, python: { exitCode: 0, stdout: 'Python 3.8.1', stderr: '' } }, spawnImpl: noSpawn })
+  const H = fakeEngine({ os: 'Darwin', by: { node: { exitCode: 0, stdout: 'v24.24.0', stderr: '' }, python: { exitCode: 0, stdout: 'Python 3.8.1', stderr: '' } }, spawnImpl: noSpawn })
   const r3 = await runCmd(H)
   eq('C6 setup: not Windows lists the manual line of each missing / old tool only (python, not node)',
     [r3.text.includes('- python: ' + T.python.other), r3.text.includes('- node:')], [true, false])
@@ -822,9 +824,9 @@ const child = (pieces, code, { throwFirst = false } = {}) => (arg, done) => {
      F.calls.run.some(a => PW.test(a.join(' '))), F.calls.append.length, F.calls.invalidate.length, bandF === NEXT_BAND],
     [false, false, false, false, false, false, 0, 0, true])
   // the node entry says what an old or missing node costs now that the skill scripts are Node scripts
-  eq('PW3 node texts: a missing node names the skill scripts and the managed status line; an old node names the hooks and skill scripts, requires 24.22.3 and claims no failure',
+  eq('PW3 node texts: a missing node names the skill scripts and the managed status line; an old node names the hooks and skill scripts, requires 24.24.0 and claims no failure',
     [T.node.uses.includes('ywr-harness:harness-init'), T.node.uses.includes('ywr-harness:report-issue'), T.node.uses.includes('managed status line shows nothing'),
-     T.node.oldUses.includes('hooks and skill scripts below 24.22.3'), T.node.oldUses.includes('requires 24.22.3'), /fail|error/i.test(T.node.oldUses)],
+     T.node.oldUses.includes('hooks and skill scripts below 24.24.0'), T.node.oldUses.includes('requires 24.24.0'), /fail|error/i.test(T.node.oldUses)],
     [true, true, true, true, true, false])
 }
 

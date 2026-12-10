@@ -16,6 +16,17 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.101.4 — 2026-12-10
+
+- 하네스의 최소 Node 버전이 24.22.3 에서 **24.24.0** 으로 올라갔습니다 (ywr-harness ADR 0295). 24.24.0 은 TLS · HTTP/2 · HTTPS 취약점 16건과 OpenSSL 3.5.10 을 담은 보안 릴리스입니다. 세션을 시작할 때 `node --version` 이 24.24.0 보다 낮으면 프롬프트 위의 안내 띠가 버전과 `/ywr-harness:setup` 을 알려 줍니다. 기능은 막히지 않습니다. Windows 에서는 `/ywr-harness:setup` 이 `winget` 으로 Node LTS 를 설치합니다.
+- 클라우드 세션은 Claude 클라우드 기본 이미지에 Node 24.24.0 이상이 들어올 때까지 Node 24.22.3 으로 돕니다. 그동안 클라우드 세션마다 같은 안내 띠가 뜨는 것은 예상된 동작이며, 아무것도 막지 않고 조치할 것도 없습니다.
+- **수동 조치:** 저장소에서 `/ywr-harness:update` 를 실행하세요. CI 워크플로가 하네스 스크립트용 Node 를 `24.22.3` 대신 `24.24.0` 으로 설치하게 바뀝니다.
+
+## v0.101.3 — 2026-12-10
+
+- `/ywr-harness:slice-close` 가 리뷰 답변에서 `REVIEW.md` 를 따랐는지 읽습니다 (ywr-harness ADR 0294). 클라우드 세션에서는 게이트 에미터가 `(read by /code-review from origin/HEAD)` 를 인쇄해도 `/code-review` 가 "REVIEW.md wasn't followed" 라고 답할 수 있습니다. 그 경우 close 기록에 그 줄을 인용하고 "리뷰가 canon 없이 돌았다"고 적으며, ready report 에서 알립니다. close 는 그대로 진행됩니다.
+- scaffold 가 새로 놓는 `docs/prompts/review-start.md` 와 `docs/prompts/ready-report.md` 에도 같은 규칙이 각각 한 항목으로 추가됩니다. 이미 scaffold 된 저장소의 사본은 바뀌지 않으며, 규칙은 `/ywr-harness:slice-close` 가 직접 적용합니다.
+
 ## v0.101.2 — 2026-12-09
 
 - 멤버에게 보이는 변화는 없습니다. 에이전트 모델 경고 훅(`hooks/agent-model-warn.mjs`)의 주석 한 줄을 보강했습니다. effort 경고가 모델을 읽지 않는다는 점과, Haiku 4.5 는 effort 를 받지 않고 Haiku 5.5 는 받는다는 점을 적었습니다. 훅의 동작은 그대로입니다.

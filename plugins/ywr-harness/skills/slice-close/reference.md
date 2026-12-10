@@ -58,7 +58,8 @@ the slice is rebased onto, or merges, a base that other commits advanced after t
    reviews the whole slice, so its findings can name other files too.
    A whole-file read also returns findings in code that the incoming commits did not touch, often
    graded `pre_existing`. Every finding gets a bucket under the stage-2 severity rule. Record the
-   level, the item count, the usage line and the cap note of stage 2: a count at a known cap can hide the finding
+   level, the item count, the usage line, the cap note and the reply's line about `REVIEW.md` of stage 2
+   (ywr-harness ADR 0294): a count at a known cap can hide the finding
    that the re-arm is for. The review becomes the slice's review. Its fix diffs close under the
    stage-2 rule, and a later rebase applies this section again.
 
@@ -69,8 +70,8 @@ re-arms the review too. That is the cheaper error.
 
 The stages before the close are ordinary session work (ywr-harness ADR 0105). A session may run stages
 1–3 before the close runs, typed by the owner or called by the main session (ywr-harness ADR 0201), and end with a ready report: the emitter's
-output and the result of every command it printed, the review's level, item count and usage line, every
-finding's severity and bucket, every fix verdict, the verify verdict, and LAST the line
+output and the result of every command it printed, the review's level, item count and usage line, the
+reply's line about `REVIEW.md` or its absence (ywr-harness ADR 0294), every finding's severity and bucket, every fix verdict, the verify verdict, and LAST the line
 `harness_gates.mjs --tree` printed after the final edit.
 It writes no handoff and makes no commit. Reuse needs those lines verbatim in THIS session's context.
 A summary left by compaction, or a report from another session, is no report: run every stage.

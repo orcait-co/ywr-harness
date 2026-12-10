@@ -8,6 +8,8 @@ The `harness_gates.mjs --tree` run is the last step before the ready report. Che
   usage line of its task notification as printed, and the cap note when the count equals a known cap. When the
   notification carries no usage line, the report says so. Every finding has a severity and a disposition. The
   report names each fix that went to an open item, or says `none`.
+- The report quotes the line of the review reply about `REVIEW.md`, or says that the reply has none (ywr-harness ADR 0294). When
+  that line says that the review did not follow `REVIEW.md`, the report says that the review ran without the canon.
 - The report quotes the verify verdict, or the `verify_map.mjs` output when the verify skill did not run.
 - Each open owner question is listed in this report.
 - Each residual risk and each unverified point is a `node scripts/harness/slice_note.mjs add risk` note.

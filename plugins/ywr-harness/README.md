@@ -78,8 +78,8 @@ No prompt, task description or answer is written. It writes only in a repo whose
 `.harness.json`. Hosts below 2.1.287, `disableAllHooks`, `--safe-mode` and `--bare` drop it, and
 the hooks in the table above keep running.
 
-`hooks/prerequisites.mjs` checks the one tool the plugin needs on a member machine (ADR 0142): `node` 24.22.3 or later
-(ADR 0220, ADR 0275) for the hooks in the table above, the skills' scripts and the gate scripts (ADR 0223 took `python`
+`hooks/prerequisites.mjs` checks the one tool the plugin needs on a member machine (ADR 0142): `node` 24.24.0 or later
+(ADR 0220, ADR 0275, ADR 0295) for the hooks in the table above, the skills' scripts and the gate scripts (ADR 0223 took `python`
 out of the list). A mod needs no `node`, so it can report it missing. At
 session start it runs the tool's `--version` in the background, so the start never waits for it.
 On a missing or too-old tool it shows one Korean band above the prompt naming the tool and
@@ -401,7 +401,7 @@ is the suite engine of both runners (ADR 0231) — import them, do not run them.
 
 ## Prerequisites
 
-- `node` 24.22.3 or later (ADR 0220, ADR 0275; older versions get the prerequisite band) — runs every hook in the table above (`hooks/*.mjs`, with the shared `hooks/hook-lib.mjs`; Node
+- `node` 24.24.0 or later (ADR 0220, ADR 0275, ADR 0295; older versions get the prerequisite band) — runs every hook in the table above (`hooks/*.mjs`, with the shared `hooks/hook-lib.mjs`; Node
   costs ~70 ms per hook call against ~780 ms for pwsh, ADR 0116), the skills' scripts (`harness-init`,
   `report-issue`), the managed status line, `manifest-gate.mjs` and the
   workflow corpus gate `scripts/workflow-gates.mjs`. Absent `node`: those hooks cannot

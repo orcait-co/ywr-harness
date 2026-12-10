@@ -1,7 +1,7 @@
 // Hooks module (Claude Mods; ywr-harness ADR 0142): the PREREQUISITE check and its install command. `mods.mjs`,
 // the entry `hooks.json` names under `modules`, registers it.
 //
-// The plugin needs `node` 24.22.3 or later on PATH (ywr-harness ADR 0116, ywr-harness ADR 0220, ywr-harness ADR 0275). A settings
+// The plugin needs `node` 24.24.0 or later on PATH (ywr-harness ADR 0116, ywr-harness ADR 0220, ywr-harness ADR 0275, ywr-harness ADR 0295). A settings
 // hook cannot report its own runtime's absence, so this check is a mod. The host runs a mod in an engine
 // environment with no Node (ywr-harness fact 135), and `$.process.run` reaches the host's commands.
 //
@@ -43,18 +43,18 @@ export const WINGET_UP_TO_DATE = 0x8A15002B
 
 export const TOOLS = [
   {
-    name: 'node', argv: ['node', '--version'], min: [24, 22, 3], winget: 'OpenJS.NodeJS.LTS',
-    other: 'macOS: `brew install node` (an old Homebrew node: `brew upgrade node`) · Linux: a 24.22.3+ LTS from nodejs.org or a version manager such as nvm (a distribution package can be older than 24.22.3)',
+    name: 'node', argv: ['node', '--version'], min: [24, 24, 0], winget: 'OpenJS.NodeJS.LTS',
+    other: 'macOS: `brew install node` (an old Homebrew node: `brew upgrade node`) · Linux: a 24.24.0+ LTS from nodejs.org or a version manager such as nvm (a distribution package can be older than 24.24.0)',
     uses: 'the ywr-harness settings hooks (session start, config change, added directory, every Agent call, every question) report a hook error, and the ywr-harness:harness-init and ywr-harness:report-issue skill scripts, the gate scripts (pre-commit, post-commit, ywr-harness:verify) fail, and the managed status line shows nothing',
-    // An OLD node is not known to break anything: nobody tested the hooks and the skill scripts below 24.22.3
-    // (ywr-harness ADR 0275). So the note and the band say that, not a failure.
-    oldUses: 'nobody tested the ywr-harness hooks and skill scripts below 24.22.3, and ywr-harness requires 24.22.3 (ywr-harness ADR 0275)',
+    // An OLD node is not known to break anything: nobody tested the hooks and the skill scripts below 24.24.0
+    // (ywr-harness ADR 0275, ywr-harness ADR 0295). So the note and the band say that, not a failure.
+    oldUses: 'nobody tested the ywr-harness hooks and skill scripts below 24.24.0, and ywr-harness requires 24.24.0 (ywr-harness ADR 0275, ywr-harness ADR 0295)',
   },
 ]
 
 const minText = t => (t.min ? t.min.join('.') : '')
 
-// The first `major.minor.patch` in a `--version` line: `v24.22.3` gives [24, 22, 3]. A line with only
+// The first `major.minor.patch` in a `--version` line: `v24.24.0` gives [24, 24, 0]. A line with only
 // `major.minor` gives two numbers, and a missing patch counts as 0 in the comparison (ywr-harness ADR 0275).
 export function parseVersion(text) {
   const m = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text ?? ''))

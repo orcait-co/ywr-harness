@@ -104,7 +104,7 @@ jobs:
           # 0 = 전체 히스토리. emitter 가 --range 로 슬라이스 범위를 계산할 수 있어야 한다.
           fetch-depth: 0
 
-      # 하네스 스크립트(scripts/harness/*.mjs, docs/*.mjs)는 Node 24.22.3 이상에서만 돈다(ywr-harness ADR 0275).
+      # 하네스 스크립트(scripts/harness/*.mjs, docs/*.mjs)는 Node 24.24.0 이상에서만 돈다(ywr-harness ADR 0275, ywr-harness ADR 0295).
       # 러너 이미지의 Node 를 믿지 않고 그 최소 버전을 정확히 고정해 직접 설치한다 — 이미지의 Node 메이저가 바뀌어도 하네스는 같은
       # 런타임에서 돈다. 아래 "Setup Node (the version the npx gate directories declare)" 스텝은 레포가 고른
       # Node(예: 18)로 PATH 를 바꿀 수 있다. 그래서 이 node 의 절대 경로를 HARNESS_NODE 에 남기고, 모든 하네스
@@ -112,7 +112,7 @@ jobs:
       - name: Setup Node for the harness scripts
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.22.3"
+          node-version: "24.24.0"
           package-manager-cache: false
 
       - name: Record the harness Node path
@@ -597,7 +597,7 @@ jobs:
             [ -n "$c" ] || continue
             echo "::group::$c"
             # 하네스가 배치한 스크립트 게이트는 레포가 고른 Node 가 아니라 하네스의 Node 로 돈다 — 위 "Setup Node
-            # (the version the npx gate directories declare)" 스텝이 PATH 의 node 를 24.22.3 미만으로 바꿀 수 있다
+            # (the version the npx gate directories declare)" 스텝이 PATH 의 node 를 24.24.0 미만으로 바꿀 수 있다
             # (ywr-harness ADR 0223). 대상은 하네스 소유 경로의 닫힌 목록이고, 레포 자신의 node 게이트는 PATH 의
             # node 로 그대로 돈다. "$HARNESS_NODE" 는 sh -c 안에서 env 로 풀린다. cwd 를 선언한 그룹의 명령은
             # `cd <cwd> && node …` 모양이라 그 모양도 같은 Node 로 바꾼다.

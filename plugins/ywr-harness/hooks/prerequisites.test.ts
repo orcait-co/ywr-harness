@@ -14,7 +14,7 @@ const BAND = {
 
 const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
 const missing = { exitCode: 9009, stdout: '', stderr: 'not recognized', isStdoutTruncated: false, isStderrTruncated: false }
-const VERSIONS: Record<string, string> = { node: 'v24.22.3' }
+const VERSIONS: Record<string, string> = { node: 'v24.24.0' }
 
 test('a missing node draws the band on every surface and appends one model note', async ($, on) => {
   // The probes run on a `$.clock.after(0, …)` timer (ADR 0164); `clock.settle()` runs it and waits for it.

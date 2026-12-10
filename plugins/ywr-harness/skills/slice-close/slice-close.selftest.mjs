@@ -70,7 +70,7 @@ textCase('T3 reference.md carries the moved detail (rebase overlap command, igno
     'facts 251 and 255',
     r`When any listed path holds a space, a quote, a backslash, a control character or a non-ASCII\s+character, starts with \`-\`, holds only digits, names a branch or a level such as \`high\`, or no\s+longer exists in the tree, use the stage-2 call with no target for the whole re-arm`,
     r`Nobody probed many\s+files`,
-    r`Record the\s+level, the item count, the usage line and the cap note of stage 2`,
+    r`Record the\s+level, the item count, the usage line, the cap note and the reply's line about \`REVIEW\.md\` of stage 2`,
     'the changed files as its path target'],
   [r`\`/slice-close\``, r`\`/verify\``, r`Workflow\(\{\s*name:\s*'(ywr-harness:)?adversarial-review'`, '(?m)^## Ultracode', '(?m)^## Shards', '(?m)^## Old-digest', r`stage-2\s+scope object`])
 
@@ -149,8 +149,12 @@ textCase('C6 stage 3: mapper first, no run: line means no verify spawn and a ver
   [r`(?m)^Invoke \`/ywr-harness:verify\``])
 textCase('C7 stage 5: one commit, record in the body, handoff names the commit carrying it, no no-change commit', skill,
   [r`\*\*ONE commit\*\*`, 'message body', 'at most 72 characters', 'the commit carrying this handoff', esc('git log -1 --format=%h -- <handoff>'), 'Delete DONE items', 'never gets a commit', r`harness_retro\.mjs`,
-    r`the emitter's \`review canon:\` line, and\s+whether the canon, its import or its section changed during this session`],
+    r`the emitter's \`review canon:\` line, the reply's\s+line about \`REVIEW\.md\` or its absence, and whether the canon, its import or its section changed during this session`],
   [r`(?m)^- Commit\. State in the close:`, 'kept for the lettering', 'whether this session started with that import'])
+textCase('C7a stage 2: the reply line about REVIEW.md decides the canon record, the close goes on (ADR 0294)', skill,
+  [r`\*\*Read the reply for the \`REVIEW\.md\` read\*\* \(ywr-harness ADR 0294\)`, r`record that the review ran without the canon, and tell the person in the ready report`,
+    r`the reply does not say whether the review followed it`, r`Add no import for them and start no second review`],
+  [r`(?i)When the reply says that, (add|start)`, r`(?i)the reply says nothing about\s+\`REVIEW\.md\`, (add|start)`])
 textCase('C8 ADR 0072 rule stays named in SKILL.md in one line', skill,
   [r`re-arms it only over the overlap \(ywr-harness ADR 0072\)`, 'hand-resolved conflict', 'review basis:'],
   [r`\(in the reviewed scope or\s+not`])
@@ -236,7 +240,7 @@ textCase('C11b no low list, no class line, no class tally, no fix proof in the s
   ['the level, the item count, the usage line and the cap note of stage 2', "each finding's severity and bucket", r`each fix passed to an open item or \`none\``],
   ['fix_proof', '(?i)class line', '(?i)class tally', 'high_ids', '(?i)lows are listed', 'the low list of stage 2', 'commit-msg hook', r`\`--coverage\``])
 textCase('C12 the prepared report carries the level, the item count, the usage line, every bucket and every fix verdict, and no fix-proof output', ref,
-  [r`the review's level, item count and usage line, every\s+finding's severity and bucket, every fix verdict`],
+  [r`the review's level, item count and usage line, the\s+reply's line about \`REVIEW\.md\` or its absence \(ywr-harness ADR 0294\), every finding's severity and bucket, every fix verdict`],
   ['fix_proof', 'digest', '(?i)waiver'])
 
 // --- META: the assertion guard must be able to fail -----------------------------------------------

@@ -33,7 +33,7 @@
 // TOOLCHAIN placement (ywr-harness ADR 0010): scaffold-owned, re-placed verbatim by
 // `/ywr-harness:harness-init` on every run. Edit the template upstream, never this copy.
 //
-// Node 24.22.3 or later, built-in modules only. The only sibling import is the declared reader
+// Node 24.24.0 or later, built-in modules only. The only sibling import is the declared reader
 // `scripts/harness/harness_config.mjs`, loaded with a dynamic import() in the entry path. A repo without
 // that reader still gets the drift check and a named NOT CHECKED line.
 import fs from 'node:fs'

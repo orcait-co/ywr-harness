@@ -169,6 +169,15 @@ during this session, record that.
 The command takes no scope exclusions and no passed-gates block. It can raise findings on a
 generated surface or on the handoff. Disposition those like any other finding.
 
+**Read the reply for the `REVIEW.md` read** (ywr-harness ADR 0294). The `review canon:` line shows only
+that the commit of `origin/HEAD` holds the file. The reply of the review shows whether the review
+followed it. In a cloud session the line can read `(read by /code-review from origin/HEAD)` while the
+reply says that the review did not follow `REVIEW.md`. When the reply says that, quote its line in the
+close record, record that the review ran without the canon, and tell the person in the ready report.
+When the line read `(read by /code-review from origin/HEAD)` and the reply says nothing about
+`REVIEW.md`, record that the reply does not say whether the review followed it. The close goes on in
+both cases. Add no import for them and start no second review.
+
 **Record the level and the item count.** When the count equals a known cap, the record says that the
 cap can hide findings. The known caps are 10 items in a `claude -p` run and 32 in the findings tool.
 **Record the usage line too**: the duration, the tool uses and the tokens that the task notification
@@ -296,8 +305,8 @@ is written **once**, in that commit's message body (ywr-harness ADR 0090).
   the gates that passed; the tier **and its reason**; the `ignored-tree claims:` line as printed (a
   standing claim with its reason; `none checked` / `NOT CHECKED` quoted, never summarised as
   clean); `prepared: reused at …` when stages 1–3 came from a ready report; the review outcome
-  (the level, the item count, the usage line and the cap note of stage 2, the emitter's `review canon:` line, and
-  whether the canon, its import or its section changed during this session) or the skip reason; the fix disposition (each finding's severity and bucket — fixed / valid,
+  (the level, the item count, the usage line and the cap note of stage 2, the emitter's `review canon:` line, the reply's
+  line about `REVIEW.md` or its absence, and whether the canon, its import or its section changed during this session) or the skip reason; the fix disposition (each finding's severity and bucket — fixed / valid,
   no action / false on reading — with the count per bucket, gate re-runs, every per-finding verdict,
   and each fix passed to an open item or `none`);
   the slice notes kept, as corrected, with the `show` count line; `review basis:` after a rebase; the verify verdict; and
