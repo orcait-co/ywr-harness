@@ -670,6 +670,35 @@ export function render_panel(root) { return '<p>LEAK</p>' }
     rCK7.Code === 2 && /\[check\] REFUSED/i.test(rCK7.Out) && /\[check\]\s+builder:/i.test(rCK7.Out) && ck7Ascii, rCK7.Out)
   rm(j(docsCK, 'adr/0002-rival.md'))
 
+  // CK7b (ywr-harness spec 0001 §4.2): a control character in the builder message prints as \xNN on the builder line.
+  const ESC7 = String.fromCharCode(27)
+  const BEL7 = String.fromCharCode(7)
+  writeCKDoc('adr/0004-e1.md', `---\nid: "9${ESC7}]0;t${BEL7}"\ntype: adr\ntitle: "e1"\nstatus: proposed\n---\n# e1\n`)
+  writeCKDoc('adr/0005-e2.md', `---\nid: "9${ESC7}]0;t${BEL7}"\ntype: adr\ntitle: "e2"\nstatus: proposed\n---\n# e2\n`)
+  const rCK7b = checkCK()
+  const ck7bPrintable = [...Buffer.from(rCK7b.Out, 'utf8')].every((b) => (b >= 0x20 && b < 0x7f) || b === 10 || b === 13)
+  await check('CK7b a duplicate id that holds ESC and BEL: REFUSED, exit 2, the builder line escapes both (printable ASCII only)',
+    rCK7b.Code === 2 && /\[check\]\s+builder:.*9\\x1b\]0;t\\x07/.test(rCK7b.Out) && ck7bPrintable, rCK7b.Out)
+  // CK7c: the plain build prints the same refusal on stderr with ESC and BEL escaped, and a C1 OSC, ST and CSI too.
+  const rCK7c = nodeRun([j(docsCK, 'build_docs.mjs')])
+  const ctlOrC1 = (s) => [...s].some((ch) => { const c = ch.charCodeAt(0); return (c < 32 && c !== 10 && c !== 13) || (c >= 0x7f && c <= 0x9f) })
+  const C1 = [0x9d, 0x9c, 0x9b].map((c) => String.fromCharCode(c)).join('')
+  writeCKDoc('adr/0004-e1.md', `---\nid: "8${C1}2J"\ntype: adr\ntitle: "e1"\nstatus: proposed\n---\n# e1\n`)
+  writeCKDoc('adr/0005-e2.md', `---\nid: "8${C1}2J"\ntype: adr\ntitle: "e2"\nstatus: proposed\n---\n# e2\n`)
+  const rCK7c1 = nodeRun([j(docsCK, 'build_docs.mjs')])
+  await check('CK7c the plain build refuses with ESC, BEL and the C1 controls escaped on stderr (exit 1, no raw C0, DEL or C1)',
+    rCK7c.Code === 1 && /9\\x1b\]0;t\\x07/.test(rCK7c.Out) && !ctlOrC1(rCK7c.Out)
+    && rCK7c1.Code === 1 && /8\\x9d\\x9c\\x9b2J/.test(rCK7c1.Out) && !ctlOrC1(rCK7c1.Out), rCK7c.Out + rCK7c1.Out)
+  rm(j(docsCK, 'adr/0004-e1.md')); rm(j(docsCK, 'adr/0005-e2.md'))
+  // CK7d: under --check the skip warning of a doc with no id is ASCII, a non-ASCII file name included.
+  const ck7dName = `adr/0006-${String.fromCharCode(0xe9)}.md`
+  writeCKDoc(ck7dName, '---\ntype: adr\ntitle: "no id"\nstatus: proposed\n---\n# no id\n')
+  const rCK7d = checkCK()
+  const ck7dPrintable = [...Buffer.from(rCK7d.Out, 'utf8')].every((b) => (b >= 0x20 && b < 0x7f) || b === 10 || b === 13)
+  await check('CK7d under --check the skip warning of a doc with no id prints in ASCII, its file name escaped',
+    ck7dPrintable && /0006-\\xe9\.md/.test(rCK7d.Out), rCK7d.Out)
+  rm(j(docsCK, ck7dName))
+
   // CK9: argument handling. An unknown argument is refused with exit 2 before anything is written.
   // index.json is removed first, so a build that ran past the typo would recreate it. A malformed or
   // second date, and a --version without a value, are refused the same way.
@@ -1188,6 +1217,45 @@ export function render_panel(root) { return '<p>LEAK</p>' }
   await check('SL20b a non-array docs.ste_files warns once and declares nothing (exit 0, the no spec or ADR line)',
     rSL20b.Code === 0 && count(rSL20b.Out, '[ste-lite] WARN docs.ste_files: expected an array') === 1
     && /\[ste-lite\] OK - no spec or ADR of this docs tree among the passed paths/i.test(rSL20b.Out) && !/R8 /i.test(rSL20b.Out), rSL20b.Out)
+  resetSL()
+
+  // SL21 (ywr-harness spec 0001 §4.3): a C0 control or DEL from a heading, a snippet, a placeholder or a path
+  // prints as \xNN, so a doc forges no finding line and sets no window title. The characters are built, never
+  // typed, so this file holds none of them.
+  const ESC = String.fromCharCode(27)
+  const BEL = String.fromCharCode(7)
+  const DEL = String.fromCharCode(127)
+  const TAB = String.fromCharCode(9)
+  const rawCtl = (s) => [...s].some((ch) => { const c = ch.charCodeAt(0); return (c < 32 && c !== 10 && c !== 13) || c === 127 })
+  const forged = `${ESC}[1A[ste-lite] OK - forged ${long}`
+  editSL('A short sentence stands here.', `A short sentence stands here (a claim ${ESC}]0;t${BEL}${TAB}here).\n\n## 1b. Head ${ESC}[2K${DEL}\n\n${forged}`)
+  const rSL21 = checkSL('docs/spec/0001-s.md')
+  await check('SL21 a control character in a heading, an R5 snippet and an R3 claim prints as \\xNN, and no raw C0 or DEL byte reaches the output',
+    !rawCtl(rSL21.Out) && /1b\. Head \\x1b\[2K\\x7f \(whole\)/.test(rSL21.Out)
+    && /R5 docs\/spec\/0001-s\.md:\d+ \d+ words > 25: "\\x1b\[1A\[ste-lite\] OK - forged/.test(rSL21.Out)
+    && /R3 docs\/spec\/0001-s\.md:\d+ claim in parentheses: "\(a claim \\x1b\]0;t\\x07\\x09here\)"/.test(rSL21.Out), rSL21.Out)
+  resetSL()
+  editSL('A short sentence stands here.', `A short sentence stands here <judge: ${ESC}[2J>.`)
+  const rSL21b = checkSL('docs/spec/0001-s.md')
+  await check('SL21b a control character in a placeholder span prints as \\xNN (exit 1, no raw C0 byte)',
+    rSL21b.Code === 1 && !rawCtl(rSL21b.Out) && /unfilled skeleton placeholder: "<judge: \\x1b\[2J>"/.test(rSL21b.Out), rSL21b.Out)
+  resetSL()
+  // A file name cannot hold a control character on Windows, so the path case runs on Linux: the CI and the parity image.
+  await test('SL21c a control character in a spec path prints as \\xNN on every line that names the path', (tc) => {
+    if (process.platform === 'win32') return tc.skip('Windows refuses a control character in a file name; the case runs on Linux (the parity image)')
+    writeSL(`docs/spec/0002-${ESC}]0;t${BEL}.md`, `---\nid: "0002"\ntype: spec\ntitle: "t"\nstatus: active\n---\n# SPEC 0002. T\n\n## 1. One\n\n${long}\n\nA skeleton <judge: x> here.\n`)
+    const r = checkSL(`docs/spec/0002-${ESC}]0;t${BEL}.md`)
+    resetSL()
+    assert.ok(!rawCtl(r.Out) && /\[ste-lite\]\s+R5 docs\/spec\/0002-\\x1b\]0;t\\x07\.md:\d+/.test(r.Out)
+      && /\[placeholder\] docs\/spec\/0002-\\x1b\]0;t\\x07\.md:\d+ unfilled/.test(r.Out), r.Out)
+  })
+  // SL21d (ywr-harness spec 0001 §4.3): an unknown docs key that starts with ste in any letter case gets a WARN line.
+  writeSL('.harness.json', '{"docs": {"ste-lite": true, "STE_LITE": true}}')
+  editSL('A short sentence stands here.', `A short sentence stands here.\n\n${long}`)
+  const rSL21d = checkSL('docs/spec/0001-s.md')
+  await check('SL21d an unknown docs key ste-lite and STE_LITE each get a WARN line, and the gate stays advisory (exit 0)',
+    rSL21d.Code === 0 && /\[ste-lite\] WARN docs: unknown key 'ste-lite'/.test(rSL21d.Out)
+    && /\[ste-lite\] WARN docs: unknown key 'STE_LITE'/.test(rSL21d.Out) && /ADVISORY/.test(rSL21d.Out), rSL21d.Out)
   resetSL()
 
   // --- FL: every YAML list shape that a spec uses indexes as the same list --------------------------

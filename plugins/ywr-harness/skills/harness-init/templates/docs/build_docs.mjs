@@ -290,9 +290,9 @@ function py_ascii(s) {
   })
 }
 
-/** `text.encode("ascii", "backslashreplace").decode("ascii")`. */
+/** `text.encode("ascii", "backslashreplace")`, plus each C0 control and DEL: the builder line holds no terminal sequence (ywr-harness spec 0001 §4.2). */
 function ascii_bs(text) {
-  return text.replace(/[^\x00-\x7f]/gu, (ch) => {
+  return text.replace(/[^\x20-\x7e]/gu, (ch) => {
     const c = ch.codePointAt(0)
     return c < 0x100 ? '\\x' + c.toString(16).padStart(2, '0')
       : c < 0x10000 ? '\\u' + c.toString(16).padStart(4, '0')
@@ -377,8 +377,14 @@ function read_text(p, strict = true) {
 const is_file = (p) => { try { return fs.statSync(p).isFile() } catch { return false } }
 const is_dir = (p) => { try { return fs.statSync(p).isDirectory() } catch { return false } }
 
-const out = (line = '') => { process.stdout.write(line + '\n') }
-const err = (line = '') => { process.stderr.write(line + '\n') }
+// A doc value can reach a printed line, so each C0 control but LF, DEL and each C1 control prints as \xNN. Under --check each
+// line is ASCII too (ywr-harness spec 0001 §4.2).
+let ascii_out = false
+const ctl_hex = (ch) => '\\x' + ch.charCodeAt(0).toString(16).padStart(2, '0')
+const printable = (line) => String(line).split('\n')
+  .map((s) => ascii_out ? ascii_bs(s) : s.replace(/[\x00-\x1f\x7f-\x9f]/g, ctl_hex)).join('\n')
+const out = (line = '') => { process.stdout.write(printable(line) + '\n') }
+const err = (line = '') => { process.stderr.write(printable(line) + '\n') }
 
 /** `json.dumps(v, ensure_ascii=False, indent=2)`: Python's separators, indent and key order. */
 function json_dumps(v, level = 0) {
@@ -2621,6 +2627,7 @@ function report_refused(message) {
  * a consumer CI log.
  */
 async function run_check() {
+  ascii_out = true
   let outputs
   try {
     [, , outputs] = await assemble()

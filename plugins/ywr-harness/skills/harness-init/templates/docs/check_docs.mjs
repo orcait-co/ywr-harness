@@ -191,9 +191,9 @@ function splitlines(text) {
   return o
 }
 
-/** `text.encode("ascii", "backslashreplace").decode("ascii")`. */
+/** `text.encode("ascii", "backslashreplace")`, plus each C0 control and DEL: a printed line holds no terminal sequence (ywr-harness spec 0001 §4.3). */
 function _ascii(text) {
-  return text.replace(/[^\x00-\x7f]/gu, (ch) => {
+  return text.replace(/[^\x20-\x7e]/gu, (ch) => {
     const c = ch.codePointAt(0)
     return c < 0x100 ? '\\x' + c.toString(16).padStart(2, '0')
       : c < 0x10000 ? '\\u' + c.toString(16).padStart(4, '0')
@@ -553,10 +553,10 @@ const CELL_SPLIT = pyre('(?<!\\\\)\\|')
 
 /**
  * Check one file; append report lines to `o`. Returns [sections checked, R3 and R5 findings, R8, R7 and
- * option-count findings]. `words` maps each declared R7 word to its replacement; `adr` marks a new ADR,
- * whose options section is counted too.
+ * option-count findings]. `shown` is the printed path, already escaped by `_ascii`. `words` maps each
+ * declared R7 word to its replacement; `adr` marks a new ADR, whose options section is counted too.
  */
-function _check_file(p, rel, diff, o, words = {}, adr = false) {
+function _check_file(p, shown, diff, o, words = {}, adr = false) {
   const lines = splitlines(read_text(p))
   const [heads, units, marks] = _units(lines)
   const names = new Map(heads.map((h) => [h.line, h.text]))
@@ -583,7 +583,7 @@ function _check_file(p, rel, diff, o, words = {}, adr = false) {
   let marked = 0
   for (const sec of [...touched].sort((a, b) => a - b)) {
     const mode = records.has(sec) ? 'records, not checked' : 'whole'
-    o.push(`[ste-lite]   ${rel} ${_ascii(names.has(sec) ? names.get(sec) : '?')} (${mode})`)
+    o.push(`[ste-lite]   ${shown} ${_ascii(names.has(sec) ? names.get(sec) : '?')} (${mode})`)
   }
   for (const u of units) {
     const sec = _section_of(heads, u.start)
@@ -594,19 +594,19 @@ function _check_file(p, rel, diff, o, words = {}, adr = false) {
       const plain = _plain(t)
       for (const [rule, label] of _marks(plain, words)) {
         marked += 1
-        o.push(`[ste-lite]   ${rule} ${rel}:${u.start} ${_ascii(label)}: "${_ascii(py_split(plain).slice(0, 8).join(' '))} ..."`)
+        o.push(`[ste-lite]   ${rule} ${shown}:${u.start} ${_ascii(label)}: "${_ascii(py_split(plain).slice(0, 8).join(' '))} ..."`)
       }
       for (const s of _sentences(plain)) {
         const w = _words(s)
         if (w > limit) {
           findings += 1
           const head = py_split(s).slice(0, 8).join(' ')
-          o.push(`[ste-lite]   R5 ${rel}:${u.start} ${w} words > ${limit}: "${_ascii(head)} ..."`)
+          o.push(`[ste-lite]   R5 ${shown}:${u.start} ${w} words > ${limit}: "${_ascii(head)} ..."`)
         }
       }
       for (const c of _claims(plain)) {
         findings += 1
-        o.push(`[ste-lite]   R3 ${rel}:${u.start} claim in parentheses: "(${_ascii(cp_head(c, 60))})"`)
+        o.push(`[ste-lite]   R3 ${shown}:${u.start} claim in parentheses: "(${_ascii(cp_head(c, 60))})"`)
       }
     }
   }
@@ -614,7 +614,7 @@ function _check_file(p, rel, diff, o, words = {}, adr = false) {
     const opts = _option_count(heads, units)
     if (opts === null || opts[1] < MIN_OPTIONS) {
       marked += 1
-      o.push(`[ste-lite]   OPT ${rel}:${opts ? opts[0] : 1} ` +
+      o.push(`[ste-lite]   OPT ${shown}:${opts ? opts[0] : 1} ` +
         (opts ? `${opts[1]} option, fewer than ${MIN_OPTIONS}` : 'no options section') +
         ': record the option taken and at least one rejected option')
     }
@@ -645,9 +645,10 @@ function _mask(text) {
 /**
  * ywr-harness ADR 0208: report each skeleton placeholder on a changed line; returns the count. `_units`
  * holds no frontmatter, fence or comment line, and its `verbatim` flag exempts a block. A records section
- * is read too. A heading line is read, and a marker never exempts it.
+ * is read too. A heading line is read, and a marker never exempts it. `shown` is the printed path, already
+ * escaped by `_ascii`.
  */
-function _placeholders(p, rel, diff, o) {
+function _placeholders(p, shown, diff, o) {
   const lines = splitlines(read_text(p))
   const [heads, units] = _units(lines)
   const spans = heads.map((h) => [h.line, h.line])
@@ -663,7 +664,7 @@ function _placeholders(p, rel, diff, o) {
         const inner = m[1]
         if (inner.includes(ELLIPSIS) || inner.startsWith('judge:') || inner.startsWith('NO KEY SET')) {
           found += 1
-          o.push(`[placeholder] ${rel}:${ln} unfilled skeleton placeholder: "${_ascii(cp_head(m[0], 60))}"`)
+          o.push(`[placeholder] ${shown}:${ln} unfilled skeleton placeholder: "${_ascii(cp_head(m[0], 60))}"`)
         }
       }
     })
@@ -691,7 +692,6 @@ const reader_missing = (error, reader) => error_name(error) === 'ModuleNotFoundE
 
 // A thrown value names itself, so a control character in it is escaped before it reaches a printed line.
 const error_name = (e) => _ascii(e && e.code === 'ERR_MODULE_NOT_FOUND' ? 'ModuleNotFoundError' : String((e && e.name) || 'Error'))
-  .replace(/[\u0000-\u001f\u007f]/gu, (ch) => '\\x' + ch.charCodeAt(0).toString(16).padStart(2, '0'))
 
 /**
  * Run the placeholder check (ywr-harness ADR 0208) over the passed paths. Returns 1 when a finding fails
@@ -741,7 +741,7 @@ async function placeholders(here, paths) {
       continue // an accepted ADR is append-only: never rewritten
     }
     files += 1
-    found += _placeholders(p, rel, changed, o)
+    found += _placeholders(p, _ascii(rel), changed, o)
   }
   for (const line of o) out(line)
   if (found) {
@@ -789,11 +789,11 @@ async function ste_lite(here, paths) {
   const root = hc.find_repo_root(here)
   const [cfg, warns] = hc.load(root)
   const declared = others.filter((p) => (cfg.ste_files || []).some((d) => same_path(p, resolve_path(path.join(root, d)))))
-  // A misspelled mode key is named here too, because the reader then sees that key as absent (ywr-harness spec 0007 §3.1).
+  // A misspelled mode key in any letter case is named here too, because the reader then sees that key as absent (ywr-harness spec 0007 §3.1).
   const mode_warns = picked.length || declared.length
     ? ['docs.ste_lite', 'docs.ste_marks', 'docs.ste_words', 'docs.ste_files', "docs: unknown key 'ste"] : ['docs.ste_files']
   for (const w of warns) {
-    if (mode_warns.some((k) => w.startsWith(k))) out(`[ste-lite] WARN ${_ascii(w)}`)
+    if (mode_warns.some((k) => w.toLowerCase().startsWith(k.toLowerCase()))) out(`[ste-lite] WARN ${_ascii(w)}`)
   }
   if (!picked.length && !declared.length) {
     out('[ste-lite] OK - no spec or ADR of this docs tree among the passed paths')
@@ -829,7 +829,7 @@ async function ste_lite(here, paths) {
     const is_adr = !is_declared && same_path(path.dirname(p), path.join(here, 'adr'))
     if (is_adr && changed !== null) continue // an accepted ADR is append-only: never rewritten
     // A declared file gets R3, R5 and R8 only: no R7 words and no option count (ywr-harness ADR 0237).
-    const [n, f, m] = _check_file(p, rel, changed, o, is_declared ? {} : hc_words(cfg), is_adr)
+    const [n, f, m] = _check_file(p, _ascii(rel), changed, o, is_declared ? {} : hc_words(cfg), is_adr)
     if (!is_declared) spec_files += 1
     if (is_adr) adrs += 1
     if (n || f || m) files += 1
@@ -888,7 +888,8 @@ async function main() {
   process.exitCode = drift === 2 ? 2 : Math.max(drift, ste, holders)
 }
 
+// An unexpected error can carry a path or a doc value, so each stack line is escaped too (ywr-harness spec 0001 §4.3).
 main().catch((e) => {
-  process.stderr.write((e && e.stack ? e.stack : String(e)) + '\n')
+  process.stderr.write(String(e && e.stack ? e.stack : e).split('\n').map(_ascii).join('\n') + '\n')
   process.exitCode = 1
 })
