@@ -70,8 +70,8 @@ ADR 0195 records the reasons.
 Match each document's length to what the decision needs. No filler sections, no summary that
 restates the frontmatter, no paragraph that restates the previous one. Cut padding only —
 rejected options, residual risks, "not verified" statements, coverage caps, and cost figures
-all stay. Recent models write longer files than earlier ones and reasoning effort is not the
-lever, so the brake has to be an explicit instruction.
+all stay. Models can write longer documents than a decision needs, and reasoning effort is
+not the lever, so this rule sets the limit.
 
 ## Language
 

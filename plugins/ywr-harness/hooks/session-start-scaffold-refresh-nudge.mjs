@@ -132,9 +132,7 @@ const CLAUDE_FILES = ['CLAUDE.md', '.claude/CLAUDE.md']
 const READY = 'docs/prompts/ready-report.md'
 // The CLAUDE.md seed dropped its slice-rule bullets in 0.72.0 (ywr-harness ADR 0183), so its rows
 // carry 0.72.0 and the ADR that changed the rule.
-// A row names a file that the real init.mjs places. The scaffold places no REVIEW.md
-// (ywr-harness ADR 0217), but /code-review still reads a repo's root REVIEW.md (ywr-harness ADR 0274),
-// so its rows stay. Its current text is the `## Review canon` section of the CLAUDE.md seed.
+// A row names a file that the real init.mjs places. REVIEW.md is a first-run seed (ywr-harness ADR 0298).
 const RETIRED_SEED = [
   { phrase: 'bounded re-review', files: CLAUDE_FILES, version: '0.72.0', adr: '0200' },
   { phrase: 'The close is owner-typed', files: CLAUDE_FILES, version: '0.72.0', adr: '0201' },
@@ -174,12 +172,8 @@ function retiredText(hits, rootShow, templatesShow) {
   if (!hits.length) return { sys: '', ctx: '' }
   // The list is whole: the table names five files, so no cap applies.
   const list = hits.map(h => `${h.file} (${h.rows.map(r => `\`${r.phrase}\`: v${r.version}, ywr-harness ADR ${r.adr}`).join('; ')})`).join(', ')
-  // The scaffold places no REVIEW.md, so its current text is in the CLAUDE.md seed (ywr-harness ADR 0217).
-  const review = hits.some(h => h.file === 'REVIEW.md')
-  const reviewSys = review ? ' REVIEW.md의 현재 문구는 seed 템플릿 CLAUDE.md의 `## Review canon` 섹션에 있습니다 (ywr-harness ADR 0217).' : ''
-  const reviewCtx = review ? ' The scaffold places no REVIEW.md any more: its current text is the `## Review canon` section of the CLAUDE.md seed (ywr-harness ADR 0217).' : ''
-  const sys = `[hook:scaffold-refresh-nudge] ${rootShow}: seed 파일 ${hits.length}개에 이후 릴리스가 바꾼 ywr-harness 규칙 문구가 남아 있습니다 — ${list}. /ywr-harness:harness-init은 seed 파일을 덮어쓰지 않으므로 직접 고쳐야 합니다. 현재 문구는 설치된 플러그인의 같은 이름 seed 템플릿에 있습니다: ${templatesShow}.${reviewSys} 고칠 때까지 세션을 시작할 때마다 알립니다 (ywr-harness ADR 0207). 아무것도 변경되지 않았습니다; 이 훅은 제안만 합니다 (ywr-harness ADR 0033).`
-  const ctx = `Retired seed text (ywr-harness ADR 0207): these repo files still hold the text of a ywr-harness rule that a later release changed: ${list}. The version is the release whose seed dropped the text, and the ADR states the current rule. /ywr-harness:harness-init never overwrites a seed file. Where such a file disagrees with the current rule, follow the current rule: the ywr-harness slice rules of the session-start context, which the org's managed SessionStart hook states (ywr-harness ADR 0266), else the ADR. The current seed text is in the installed plugin at ${templatesShow}.${reviewCtx} Do not edit these files unasked; the person decides the wording.`
+  const sys = `[hook:scaffold-refresh-nudge] ${rootShow}: seed 파일 ${hits.length}개에 이후 릴리스가 바꾼 ywr-harness 규칙 문구가 남아 있습니다 — ${list}. /ywr-harness:harness-init은 seed 파일을 덮어쓰지 않으므로 직접 고쳐야 합니다. 현재 문구는 설치된 플러그인의 같은 이름 seed 템플릿에 있습니다: ${templatesShow}. 고칠 때까지 세션을 시작할 때마다 알립니다 (ywr-harness ADR 0207). 아무것도 변경되지 않았습니다; 이 훅은 제안만 합니다 (ywr-harness ADR 0033).`
+  const ctx = `Retired seed text (ywr-harness ADR 0207): these repo files still hold the text of a ywr-harness rule that a later release changed: ${list}. The version is the release whose seed dropped the text, and the ADR states the current rule. /ywr-harness:harness-init never overwrites a seed file. Where such a file disagrees with the current rule, follow the current rule: the ywr-harness slice rules of the session-start context, which the org's managed SessionStart hook states (ywr-harness ADR 0266), else the ADR. The current seed text is in the installed plugin at ${templatesShow}. Do not edit these files unasked; the person decides the wording.`
   return { sys, ctx }
 }
 
@@ -307,13 +301,37 @@ function rootReviewCanon(root, canon) {
   return path.relative(root, path.resolve(root, canon)).replace(/\\/g, '/') === 'REVIEW.md'
 }
 
+// True when `canon` spells the root REVIEW.md in another letter case and the disk holds one file for both names. The
+// move-and-delete advice would then delete the canon itself. The file identity decides, because a Windows folder can be
+// case-sensitive and hold two files.
+function sameRootReviewFile(root, canon) {
+  const full = path.resolve(root, canon)
+  if (path.relative(root, full).toLowerCase() !== 'review.md') return false
+  try {
+    const [a, b] = [full, path.join(root, 'REVIEW.md')].map(p => fs.statSync(p, { bigint: true }))
+    return a.dev === b.dev && a.ino === b.ino
+  } catch { return false }
+}
+
 // The two surfaces of a missing import: a Korean line for the person, an English part for the model. The import
 // line escapes each space with a backslash, the form Claude Code reads as one path.
-function canonText(canon, rootShow) {
+function canonText(canon, rootShow, sameFile) {
   const c = inline(canon, 200)
   const line = `@${c.replace(/ /g, '\\ ')}`
-  const sys = `[hook:scaffold-refresh-nudge] ${rootShow}: CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md 어디에도 review canon \`${c}\`의 \`@\` import가 없습니다. slice-close 리뷰인 /code-review는 CLAUDE.md와 origin/HEAD의 root REVIEW.md만 읽으므로, 이대로면 이 저장소의 리뷰 불변식 없이 리뷰합니다. 권장: \`${c}\`의 내용을 root REVIEW.md나 CLAUDE.md의 \`## Review canon\` 섹션으로 옮기고, .harness.json의 review.canon을 그 파일로 바꾼 뒤 \`${c}\`를 지우세요 (ywr-harness ADR 0274). 또는 CLAUDE.md에 \`${line}\` 줄을 추가하세요. /ywr-harness:harness-init은 기존 파일을 덮어쓰지 않습니다. 고칠 때까지 세션을 시작할 때마다 알립니다 (ywr-harness ADR 0215). 아무것도 변경되지 않았습니다; 이 훅은 제안만 합니다 (ywr-harness ADR 0033).`
-  const ctx = `Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0274): neither CLAUDE.md, .claude/CLAUDE.md nor CLAUDE.local.md imports the review canon \`${c}\` that .harness.json names. /code-review, the slice-close review, reads CLAUDE.md and the root REVIEW.md of origin/HEAD and no other canon file, so a review in this repo runs without its invariants. The recommended fix moves the content of \`${c}\` into the root REVIEW.md or a \`## Review canon\` section of CLAUDE.md, sets review.canon in .harness.json to that file and deletes \`${c}\`. The smaller fix is one \`${line}\` line in CLAUDE.md. The session that prepares a slice close adds that line before it calls /code-review, by stage 2 of /ywr-harness:slice-close. Any other session does not edit CLAUDE.md or move the canon unasked; the person decides.`
+  const riskSys = sameFile
+    ? 'git이 이 파일을 REVIEW.md가 아닌 이름으로 추적하면 이 저장소의 리뷰 불변식 없이 리뷰합니다'
+    : '이대로면 이 저장소의 리뷰 불변식 없이 리뷰합니다'
+  const riskCtx = sameFile
+    ? 'a review runs without its invariants when git tracks the file under another name than REVIEW.md'
+    : 'a review in this repo runs without its invariants'
+  const fixSys = sameFile
+    ? `\`${c}\`는 root REVIEW.md와 대소문자만 다른 같은 파일입니다. .harness.json의 review.canon을 REVIEW.md로 바꾸고, git이 다른 이름으로 추적하면 git mv로 이름을 바꾸세요. 파일은 지우지 마세요`
+    : `\`${c}\`의 내용을 root REVIEW.md로 옮기고, .harness.json의 review.canon을 REVIEW.md로 바꾼 뒤 \`${c}\`를 지우세요`
+  const fixCtx = sameFile
+    ? `\`${c}\` is the root REVIEW.md in another letter case, one file on this disk. The recommended fix sets review.canon in .harness.json to REVIEW.md, and renames the file with git mv when git tracks it under another name. It deletes no file.`
+    : `The recommended fix moves the content of \`${c}\` into the root REVIEW.md, sets review.canon in .harness.json to REVIEW.md and deletes \`${c}\`.`
+  const sys = `[hook:scaffold-refresh-nudge] ${rootShow}: CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md 어디에도 review canon \`${c}\`의 \`@\` import가 없습니다. slice-close 리뷰인 /code-review는 CLAUDE.md와 origin/HEAD의 root REVIEW.md만 읽으므로, ${riskSys}. 권장: ${fixSys} (ywr-harness ADR 0274, ywr-harness ADR 0298). 이 변경은 REVIEW.md가 기본 브랜치에 올라간 뒤부터 리뷰에 적용됩니다. 또는 CLAUDE.md에 \`${line}\` 줄을 추가하세요. /ywr-harness:harness-init은 기존 파일을 덮어쓰지 않습니다. 고칠 때까지 세션을 시작할 때마다 알립니다 (ywr-harness ADR 0215). 아무것도 변경되지 않았습니다; 이 훅은 제안만 합니다 (ywr-harness ADR 0033).`
+  const ctx = `Review canon import (ywr-harness ADR 0215, ywr-harness ADR 0274): neither CLAUDE.md, .claude/CLAUDE.md nor CLAUDE.local.md imports the review canon \`${c}\` that .harness.json names. /code-review, the slice-close review, reads CLAUDE.md and the root REVIEW.md of origin/HEAD and no other canon file, so ${riskCtx}. ${fixCtx} That fix reaches /code-review only after REVIEW.md lands on the default branch. CLAUDE.md is not the recommended place, because /code-review can hide a broken CLAUDE.md rule as a nit (ywr-harness ADR 0297). The smaller fix is one \`${line}\` line in CLAUDE.md. The session that prepares a slice close adds that line before it calls /code-review, by stage 2 of /ywr-harness:slice-close. Any other session does not edit CLAUDE.md or move the canon unasked; the person decides.`
   return { sys, ctx }
 }
 
@@ -505,7 +523,7 @@ async function main(payload) {
         try { if (isFile(path.join(root, 'CLAUDE.local.md'))) t = readText(path.join(root, 'CLAUDE.local.md')) } catch { t = '' }
         texts.set('CLAUDE.local.md', t)
       }
-      if (!canonImporter(root, texts, canon)) canonNote = canonText(canon, rootShow)
+      if (!canonImporter(root, texts, canon)) canonNote = canonText(canon, rootShow, sameRootReviewFile(root, canon))
     }
   }
   // The person-facing lines and the model parts of the two seed findings, retired text first.

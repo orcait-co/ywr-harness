@@ -157,8 +157,13 @@ found every seed that `high` found on two seeded fixtures and ran faster in ever
 | Tier | Review |
 |---|---|
 | `skip` | None. Deterministic gates suffice. |
-| `small` | `/code-review medium` |
-| `full` | `/code-review medium` (ADR 0218) |
+| `small` | `/code-review medium --include-pre-existing` |
+| `full` | `/code-review medium --include-pre-existing` (ADR 0218) |
+
+The close passes `--include-pre-existing` and no `--include-nits` (ADR 0297). On Opus 5.5 and Fable below `max`, the
+command hides both grades by default. A nit still shows when the command marks it as a security problem or a
+`REVIEW.md` violation. A broken `CLAUDE.md` rule is a nit and can stay hidden, so a canon in the root `REVIEW.md`
+keeps findings that a `## Review canon` section can lose.
 
 The close record states the level, the item count and the usage line of the review's task notification:
 the duration, the tool uses and the tokens. When the count equals a known cap, the record says that the
@@ -175,10 +180,11 @@ surface gets its own leg. A fixed `nit` goes through the fix gates and gets no l
 re-review in its slice (ADR 0200).
 
 The command reads `CLAUDE.md` and the files that it imports (ADR 0215). It also reads the root
-`REVIEW.md` from the commit of `origin/HEAD` (ADR 0274). A consuming repo keeps its review invariants in
-the `## Review canon` section of its `CLAUDE.md`, which `/ywr-harness:harness-init` seeds (ADR 0217), or
-in a root `REVIEW.md` that needs no import. An edit to `REVIEW.md` reaches the review after it lands on
-the default branch. The plugin ships no review canon.
+`REVIEW.md` from the commit of `origin/HEAD` (ADR 0274). A consuming repo keeps its review invariants
+in that file, which `/ywr-harness:harness-init` seeds on a first run (ADR 0298). The seed `CLAUDE.md` holds
+the short rules under the same numbers. An older scaffold put the canon in a `## Review canon` section of
+`CLAUDE.md`. That place still works, and `/ywr-harness:harness-init` offers to move it (ADR 0299). An edit to `REVIEW.md` reaches the review after it lands on the
+default branch. The plugin ships no review canon.
 
 The workflow corpus gate stays for a repo's own workflows: `node scripts/workflow-gates.mjs --dir
 .claude/workflows`.

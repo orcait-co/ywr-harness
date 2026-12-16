@@ -96,8 +96,8 @@ later *fix diff* triggers nothing (its gate and `ungrouped (` output still apply
 | tier | action |
 |---|---|
 | `skip` | No LLM review. Deterministic gates suffice. Record "review skipped: docs-only". |
-| `small` | `Skill({skill: 'code-review', args: 'medium --max-findings default'})` |
-| `full` | `Skill({skill: 'code-review', args: 'medium --max-findings default'})` |
+| `small` | `Skill({skill: 'code-review', args: 'medium --include-pre-existing --max-findings default'})` |
+| `full` | `Skill({skill: 'code-review', args: 'medium --include-pre-existing --max-findings default'})` |
 
 The review is the built-in `/code-review` command (ywr-harness ADR 0215). It runs on the session
 model, at `medium` for both review tiers (ywr-harness ADR 0218), on every session model. Ultracode changes nothing. Call it
@@ -110,12 +110,15 @@ When the branch tip shares no merge base with `origin/<default>`, the default di
 A cloud close has run its one deepen fetch of stage 1 by then. When the base is still missing, record that the
 list can be incomplete and that the review's base can be unusable, and tell the person. When `/code-review` then
 fails on the base, record the review as failed, never as passed.
-Outside a cloud session, `git remote set-head origin --auto` sets `origin/HEAD` from the remote. It fails in a
-single-branch clone. When the list holds commits
+Outside a cloud session, the person can set `origin/HEAD` from the remote with
+`git remote set-head origin --auto`. Do not run it yourself. It fails in a single-branch clone. When the list holds commits
 of an earlier slice, pushed to a branch or not, those enter the review too: record that, and give
 their findings buckets like any other. Pass `--max-findings default` as written: `/code-review` keeps a
 `--max-findings` value from an earlier call until that flag resets it, so the close always runs at the
 default cap. The reset also clears a value that the person saved for their own `/code-review` runs.
+Pass `--include-pre-existing` as written too: on Opus 5.5 and Fable below `max`, the command hides a bug that the
+change did not make. Pass no `--include-nits` (ywr-harness ADR 0297). The command hides a nit by default, and shows
+one that it marks as a security problem or a `REVIEW.md` violation. Give each finding that it reports a bucket.
 In an interactive session the review runs as a background agent. Wait for its task notification
 before you edit anything; the notification carries the findings, each with a file, a line, a
 summary, a failure scenario and a severity.

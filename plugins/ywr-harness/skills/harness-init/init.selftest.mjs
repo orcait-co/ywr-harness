@@ -26,6 +26,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fixtureRoot, removeFixtureRoot, runNode, toRx, innerJobs, shortAlias } from '../../lib/selftest-lib.mjs'
 import { git_result, git_absent, which_on_path } from '../../scripts/harness_git.mjs'
+import { planCanonMove, applyCanonMove } from './canon-move.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const WIN = process.platform === 'win32'
@@ -189,7 +190,7 @@ async function invokeNodeScriptA(scriptPath, nodeArgs = [], env = {}, nodeOption
 // init.mjs's flags: -DryRun -> --dry-run, -Target x -> --target=x. A switch takes no value. Any other name
 // takes the next token, joined with '=' so a value that starts with '-' stays a value.
 function convertToInitArgv(args) {
-  const switches = ['DryRun', 'Force', 'AllowUpstreamAhead']
+  const switches = ['DryRun', 'Force', 'AllowUpstreamAhead', 'MoveReviewCanon']
   const argv = []
   for (let i = 0; i < args.length; i++) {
     const nameM = /^-([A-Z][A-Za-z]*)$/u.exec(args[i])
@@ -326,7 +327,7 @@ const EXPECT = [
   'docs/spec/README.md', 'docs/spec/0000-template.md',
   'docs/build.mjs', 'docs/build.sh', 'docs/build_docs.mjs', 'docs/check_docs.mjs',
   'CLAUDE.md', '.gitattributes', '.harness.json',
-  // Root ignore seed (ADR 0053). No REVIEW.md: the starter review canon is a section of the seed CLAUDE.md (ADR 0217).
+  // Root ignore seed (ADR 0053).
   '.gitignore',
   'docs/adr/0001-adopt-docs-as-code.md', // corpus seed — without it the builder has nothing to index
   // Vendored so a consuming repo's CI needs no access to the private canon (ADR 0014).
@@ -346,6 +347,8 @@ const EXPECT = [
   'docs/prompts/review-start.md', 'docs/prompts/ready-report.md',
   // First-run seed: the handoff that the template's `handoff` key names and the cloud loop reads (ADR 0287).
   'docs/handoff.md',
+  // First-run seed: the review canon that the template's `review.canon` key names (ADR 0298).
+  'REVIEW.md',
 ]
 const EXPECT_N = EXPECT.length
 const manifestVer = JSON.parse(read(path.join(pluginRoot, '.claude-plugin', 'plugin.json'))).version
@@ -358,15 +361,24 @@ T(`A all ${EXPECT_N} files placed`, () => {
   const missing = EXPECT.filter((f) => !isFile(path.join(a, f)))
   ok(missing.length === 0, `missing: ${missing.join(', ')}`)
 })
+// The declaration marks a run as no first run, so a run that stops between the two loops must not have written it yet.
+T('A the first-run seeds are placed before .harness.json, and a whole run prints no review canon line (ADR 0298)', () => {
+  const { out } = secA().rA
+  const at = (f) => out.indexOf(`  + ${f}\n`)
+  ok(at('REVIEW.md') > 0 && at('docs/handoff.md') > 0 && at('REVIEW.md') < at('.harness.json') && at('docs/handoff.md') < at('.harness.json') && !m(out, 'review canon: this repo'), out)
+})
 T(`A reports created=${EXPECT_N}`, () => ok(m(secA().rA.out, R`created=${EXPECT_N}\b`), secA().rA.out))
-// ADR 0217: the review canon is a section of the placed CLAUDE.md, the placed .harness.json declares that file as the
-// canon, and no REVIEW.md is placed.
-T('A no REVIEW.md is placed; the canon is a CLAUDE.md section that .harness.json declares', () => {
+// ADR 0298: the review canon is the placed root REVIEW.md, the placed .harness.json declares it, and the placed
+// CLAUDE.md holds the short invariants under the same numbers and no second canon.
+const numbered = (text) => [...text.slice(text.indexOf('## Invariants')).matchAll(/^(\d+)\. \*\*(.+?)\*\*/gmu)].map((x) => x[1] + ' ' + x[2])
+T('A the root REVIEW.md is the declared canon, and CLAUDE.md holds the same numbered invariants and no canon section (ADR 0298)', () => {
   const { a } = secA()
   const aClaude = read(path.join(a, 'CLAUDE.md'))
   const aDecl = JSON.parse(read(path.join(a, '.harness.json')))
-  ok(!exists(path.join(a, 'REVIEW.md')) && m(aClaude, R`(?m)^## Review canon\s*$`) && eqi(aDecl.review?.canon, 'CLAUDE.md'),
-    `REVIEW.md exists: ${exists(path.join(a, 'REVIEW.md'))}; canon=${aDecl.review?.canon}`)
+  const inClaude = numbered(aClaude)
+  const inReview = numbered(read(path.join(a, 'REVIEW.md')).replace(/<!--[\s\S]*?-->/gu, ''))
+  ok(aDecl.review?.canon === 'REVIEW.md' && !m(aClaude, R`(?m)^## Review canon\s*$`) && inClaude.length === 2 && inClaude.join('|') === inReview.join('|'),
+    `canon=${aDecl.review?.canon}; CLAUDE.md [${inClaude.join(' | ')}]; REVIEW.md [${inReview.join(' | ')}]`)
 })
 T('A reports the hook wiring outcome', () => ok(m(secA().rA.out, 'hooks: '), secA().rA.out))
 // ADR 0042: every successful run stamps which plugin version scaffolded the repo. Compared
@@ -450,15 +462,14 @@ const secD = section(async () => {
   write(path.join(d, 'docs', 'prompts', 'ready-report.md'), minePrompt)
   return { d, rD: await runInitA(['-Target', d]) }
 })
-T('D existing seeds reported preserved', () => ok(m(secD().rD.out, R`preserved=2\b`), secD().rD.out))
+T('D existing seeds reported preserved', () => ok(m(secD().rD.out, R`preserved=3\b`), secD().rD.out))
 T('D existing seed is byte-identical afterwards', () => ok(read(path.join(secD().d, 'CLAUDE.md')) === mine, 'CLAUDE.md was modified'))
-// The scaffold places no REVIEW.md (ADR 0217): the run neither counts nor touches one that an older scaffold seeded.
-T('D an existing REVIEW.md is byte-identical afterwards and not counted as a preserved seed (ADR 0217)', () =>
+T('D an existing REVIEW.md is a preserved first-run seed, byte-identical afterwards (ADR 0298)', () =>
   ok(read(path.join(secD().d, 'REVIEW.md')) === mineReview, 'REVIEW.md was modified'))
 T('D preserved seed still warns the reader', () => ok(m(secD().rD.out, 'never clobber'), secD().rD.out))
 // CLAUDE.md is deliberately OUTSIDE the drift probe (ADR 0051): it is placeholder prose a repo
 // rewrites wholesale, so a note would be permanent noise. The seed shares zero lines with its
-// template, and the run reads no REVIEW.md — a note here means the exclusion regressed.
+// template, and so does REVIEW.md — a note here means the exclusion regressed.
 T('D rewritten CLAUDE.md/REVIEW.md never carry a drift note', () => ok(!m(secD().rD.out, 'this seed lacks'), secD().rD.out))
 
 // --- D2: the stage prompt seeds (ADR 0180) -----------------------------------------------------------
@@ -1196,8 +1207,14 @@ T('T4 complete seeds (with repo-only additions) carry no note', () => ok(secT4()
 // T5: an unparseable seed is a REPORTED probe skip — never fatal, never silent.
 const secT5 = section(async () => { const t5 = target('seed-bad-json'); write(path.join(t5, '.harness.json'), '{ not json'); return { rT5: await runInitA(['-Target', t5]) } })
 T('T5 unparseable seed: probe skip is reported, run exits 0', () => ok(secT5().rT5.code === 0 && m(secT5().rT5.out, 'drift probe skipped'), `exit=${secT5().rT5.code} out=${secT5().rT5.out}`))
-// ADR 0287: a first run that finds a declaration places no handoff, because that repo may keep its own elsewhere.
-T('T5 a run that finds a .harness.json places no docs/handoff.md (ADR 0287)', () => ok(!exists(path.join(fxBase, 'seed-bad-json', 'docs', 'handoff.md')), secT5().rT5.out))
+// A first run that finds a declaration places no handoff and no review canon, because that repo may keep its own elsewhere.
+T('T5 a run that finds a .harness.json places no docs/handoff.md and no REVIEW.md (ADR 0287, ADR 0298)', () => {
+  const { rT5 } = secT5()
+  ok(!exists(path.join(fxBase, 'seed-bad-json', 'docs', 'handoff.md')) && !exists(path.join(fxBase, 'seed-bad-json', 'REVIEW.md')), rT5.out)
+})
+// The run placed a CLAUDE.md that points at REVIEW.md, and the declaration kept the run from placing that file.
+T('T5 a placed CLAUDE.md beside no REVIEW.md gets the review canon line (ADR 0298)', () =>
+  ok(m(secT5().rT5.out, R`review canon: this repo has no root REVIEW\.md, and the new CLAUDE\.md seed points at it \(review\.canon: not declared or not readable\)`), secT5().rT5.out))
 
 // T6: a seed read that fails with the EBUSY of a Windows lock is a reported probe skip, injected by preload (ADR 0264).
 const t6Preload = path.join(fxBase, 't6-read-gate.cjs')
@@ -1493,8 +1510,8 @@ T('T9b a template-complete seed gets no docs_only note', () => ok(!m(secT4().rT4
 // T9c: one seed for the pattern forms. `prompts/` is unanchored and matches mid-path, as the emitter's
 // rx.search does. A Python named group converts. A pattern the regex engine refuses and a non-string item are
 // named as not compared, and the other patterns still compare. A real root file follows the placed
-// paths in the displayed list. The scaffold places no REVIEW.md (ADR 0217), and the probe still lists
-// one as a real root file.
+// paths in the displayed list. This run finds a declaration, so it places no REVIEW.md, and the probe lists
+// the existing one as a real root file.
 const t9c = section(async () => {
   const dir = newT9Seed('seed-docs-only-forms', ['prompts/', '^(?P<n>CLAUDE)\\.md$', '^zz*+', 5, '^(REVIEW|AGENTS)\\.md$'])
   write(path.join(dir, 'AGENTS.md'), '# agents\n')
@@ -1793,12 +1810,15 @@ const secX3 = section(async () => {
   const x3 = await scaffolded('cross-version-drift')
   write(path.join(x3, 'docs', 'build.sh'), '# local patch')
   write(path.join(x3, '.harness-version'), '0.0.1\n')
-  // The handoff goes missing: a re-run on a repo with a declaration never places it again (ADR 0287).
+  // The first-run seeds go missing: a re-run on a repo with a declaration never places them again (ADR 0287, ADR 0298).
   fs.rmSync(path.join(x3, 'docs', 'handoff.md'))
+  fs.rmSync(path.join(x3, 'REVIEW.md'))
   const rX3 = await runInitA(['-Target', x3])
-  return { rX3, handoffAfter: exists(path.join(x3, 'docs', 'handoff.md')) }
+  return { rX3, seedsAfter: ['docs/handoff.md', 'REVIEW.md'].filter((f) => exists(path.join(x3, f))) }
 })
-T('X3 a re-run on a repo with a .harness.json does not place the missing docs/handoff.md (ADR 0287)', () => ok(!secX3().handoffAfter && m(secX3().rX3.out, 'created=0'), secX3().rX3.out))
+T('X3 a re-run on a repo with a .harness.json does not place the missing docs/handoff.md and REVIEW.md (ADR 0287, ADR 0298)', () => ok(!secX3().seedsAfter.length && m(secX3().rX3.out, 'created=0'), secX3().rX3.out))
+T('X3 a declared REVIEW.md that is missing gets the review canon line (ADR 0298)', () =>
+  ok(m(secX3().rX3.out, R`review canon: this repo has no root REVIEW\.md, and review\.canon names it \(review\.canon: 'REVIEW\.md'\)`), secX3().rX3.out))
 T('X3 older-stamp drift refreshes WITHOUT the block', () => ok(m(secX3().rX3.out, 'refreshed=1') && !m(secX3().rX3.out, 'SAME-VERSION drift'), secX3().rX3.out))
 // X4: same version, clean tree — no upstream line at all.
 const secX4 = section(async () => { const [{ x }] = await after(secX); return { rX4: await runInitA(['-Target', x]) } })
@@ -1847,6 +1867,183 @@ const secX5 = section(async () => {
 T('X5 in-tree run prints the dogfood note, not the report prompt', () =>
   ok(m(secX5(), 'canon dogfood') && !cm(secX5(), 'SAME-VERSION drift') && !m(secX5(), 'ywr-harness:report-issue'), secX5()))
 T('X5 in-tree run makes no pre-revert copies', () => ok(!m(secX5(), 'pre-revert copies:'), secX5()))
+
+// --- MV: the review canon move (ADR 0299) -------------------------------------------------------------
+// The section as the scaffold seeded it before ADR 0298, with rules of a repo in it.
+const mvIntro = [
+  'The slice-close review, `/code-review`, reads this section because every session loads `CLAUDE.md`',
+  '(ywr-harness ADR 0217). `.harness.json` `review.canon` names this file. The invariants also bind every',
+  'change you write. The gotchas apply when you review. Keep the heading: the gate emitter warns when it',
+  'is missing. Replace the two starters with this repo\'s own invariants, and keep the ones that still hold.', ''].join('\n')
+const mvRules = '1. **원장은 추가만 한다.** 수정하지 않는다.\n2. **No raw SQL.** Use the builder.\n\n```\n# not a heading\n\n\n## Review canon\n```\n'
+const mvGotcha = 'The clock of the CI host drifts.\n'
+const mvNote = '<!--\n  Scaffolded by the ywr-harness plugin (`/ywr-harness:harness-init`). Replace every <placeholder>.\n-->\n'
+const mvHead = '# Repo\n\n## Commands\n\n- run it\n\n'
+const mvSection = `## Review canon\n\n${mvIntro}\n### Invariants\n\n${mvRules}\n### Review-time gotchas\n\n${mvGotcha}\n`
+const mvDecl = '{\n  "//": "the \\"canon\\": \\"CLAUDE.md\\" form",\n  "other": { "canon": "CLAUDE.md" },\n  "review": { "canon":  "CLAUDE.md", "docs_only": [] }\n}\n'
+const mvFiles = (d) => Object.fromEntries(['CLAUDE.md', '.harness.json', 'REVIEW.md'].map((f) => [f, isFile(path.join(d, f)) ? read(path.join(d, f)) : null]))
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const secMV = section(async () => {
+  const d = target('canon-move')
+  write(path.join(d, '.harness.json'), mvDecl)
+  write(path.join(d, 'CLAUDE.md'), mvHead + mvSection + mvNote)
+  const before = mvFiles(d)
+  const steps = {}
+  for (const [k, args] of [['plain', []], ['dry', ['-DryRun', '-MoveReviewCanon']], ['move', ['-MoveReviewCanon']], ['again', ['-MoveReviewCanon']]]) {
+    steps[k] = { r: await runInitA(['-Target', d, ...args]), files: mvFiles(d) }
+  }
+  return { before, steps }
+})
+T('MV1 a run without the flag offers the move and edits nothing', () => {
+  const { before, steps: { plain } } = secMV()
+  ok(plain.r.code === 0 && m(plain.r.out, 'review canon: in CLAUDE\\.md.*can move it.*--move-review-canon') && same(plain.files, before), plain.r.out)
+})
+T('MV2 --dry-run names the move and writes nothing', () => {
+  const { before, steps: { dry } } = secMV()
+  ok(dry.r.code === 0 && m(dry.r.out, 'review canon: would move') && same(dry.files, before), dry.r.out)
+})
+T('MV3 the move keeps every rule, the closing note and the other keys', () => {
+  const { r, files } = secMV().steps.move
+  ok(r.code === 0 && m(r.out, 'review canon: moved from CLAUDE\\.md') && !m(r.out, '(?m)^\\s*[~!] .*(REVIEW|CLAUDE)\\.md'), r.out)
+  const review = files['REVIEW.md'], memory = files['CLAUDE.md']
+  ok(review.startsWith('# Review canon\n') && review.endsWith(`### Invariants\n\n${mvRules}\n### Review-time gotchas\n\n${mvGotcha}`) && !review.includes('reads this section because'), review)
+  ok(memory.startsWith(mvHead + '## Invariants\n') && memory.endsWith(mvRules + '\n' + mvNote) && !memory.includes(mvGotcha) && !memory.includes('reads this section because'), memory)
+  ok(files['.harness.json'] === mvDecl.replace('"canon":  "CLAUDE.md"', '"canon":  "REVIEW.md"'), files['.harness.json'])
+})
+T('MV3 the report names the two seeds that the move edited', () => {
+  const { r } = secMV().steps.move
+  ok(countRx(r.out, R`= (CLAUDE\.md|\.harness\.json) \(existing seed not replaced`) === 2 && m(r.out, 'One exception in this run') && !m(secMV().steps.plain.r.out, 'One exception'), r.out)
+})
+T('MV3 the dry run and the move name the part that only REVIEW.md holds', () => {
+  for (const k of ['dry', 'move']) ok(m(secMV().steps[k].r.out, "Only in REVIEW\\.md after the move: 'Review-time gotchas'\\."), secMV().steps[k].r.out)
+  const p = planCanonMove(mvRepo('canon-left-out', '## Review canon\n\nAll rules bind.\n\n### Safety\n\nx\n\n### Invariants\n\n1. a\n\n#### Detail\n\nd\n'), templates)
+  ok(same(p.leftOut, ['the text above the Invariants heading', 'Safety']), JSON.stringify(p.leftOut))
+})
+T('MV4 a second move is refused with exit 1, and nothing changes', () => {
+  const { move, again } = secMV().steps
+  ok(again.r.code === 1 && m(again.r.out, 'review canon: NOT moved — \\.harness\\.json does not declare') && m(again.r.out, 'stamp: \\.harness-version =') && same(again.files, move.files), again.r.out)
+})
+// A folder at a toolchain path makes the placement fail on every platform.
+const secMV9 = section(async () => {
+  const d = target('canon-move-failed-placement')
+  write(path.join(d, '.harness.json'), mvDecl)
+  write(path.join(d, 'CLAUDE.md'), mvHead + mvSection)
+  mk(path.join(d, 'docs', 'build.mjs'))
+  const before = mvFiles(d)
+  return { before, r: await runInitA(['-Target', d, '-MoveReviewCanon']), files: mvFiles(d) }
+})
+T('MV9 a failed placement stops the move and says so', () => {
+  const { before, r, files } = secMV9()
+  ok(r.code === 1 && m(r.out, 'FAIL docs/build\\.mjs') && m(r.out, 'review canon: NOT moved — a placement above failed') && same(files, before), r.out)
+})
+const mvRepo = (name, memory, decl = mvDecl) => {
+  const d = target(name)
+  write(path.join(d, '.harness.json'), decl)
+  if (memory !== null) write(path.join(d, 'CLAUDE.md'), memory)
+  return d
+}
+// A part that stays open over a real heading of another section, and closes there.
+const mvLoose = (opener) => `## Review canon\n\n### Invariants\n\n1. a\n\n### Gotchas\n\n${opener}\n\n## Commands\n\nrun it\n-->\n\n## More\n\nm\n`
+const mvRefusals = [
+  ['a REVIEW.md exists', mvHead + mvSection, 'REVIEW\\.md exists', (d) => mk(path.join(d, 'REVIEW.md'))],
+  ['no CLAUDE.md', null, 'cannot be read'],
+  ['no canon heading', mvHead, "has 0 'Review canon'"],
+  ['the heading in a fence only', mvHead + '```\n## Review canon\n```\n', "has 0 'Review canon'"],
+  ['two canon headings', mvSection + mvSection, "has 2 'Review canon'"],
+  ['an Invariants heading elsewhere', mvSection + '## Invariants\n\n1. x\n', "'Invariants' heading outside"],
+  ['an unpaired comment mark', '## Review canon\n\n1. x\n-->\n', 'unpaired HTML comment'],
+  ['a comment that never closes', mvSection + '<!-- open\n', 'is not closed'],
+  ['a fence that never closes', mvSection + '```\nx\n', 'is not closed'],
+  ['a fence on a list marker', '## Review canon\n\n### Invariants\n\n1. a\n- ```sh\n  # install\n  ```\n2. b\n', 'list marker or a quote'],
+  ['a fence in a quote', '## Review canon\n\n1. a\n\n> ~~~\n> x\n> ~~~\n', 'list marker or a quote'],
+  ['a comment behind text that crosses a heading', '## Review canon\n\n### Invariants\n\n1. a\n\n### Gotchas\n\ng <!-- x\n\n## Commands\n\nc\n-->\n\n## More\n', 'no certain end'],
+  ['a code span over two lines with a comment mark', '## Review canon\n\n1. use `<!--\nmore` x\n\n## Commands\n\na --> b\n', 'no certain end'],
+  ['a second comment on a line that stays open', mvLoose('<!-- n --> b <!-- y'), 'no certain end'],
+  ['two comments side by side', mvLoose('<!-- x --><!-- y'), 'no certain end'],
+  ['a comment that opens where another one closes', mvLoose('<!--\n--> b <!-- y'), 'no certain end'],
+  ['an indented comment, which a list item can end', mvLoose('- g\n  <!-- y'), 'no certain end'],
+  ['an indented fence, which a list item can end', mvLoose('- g\n  ```\n  y').replace('-->', '```'), 'no certain end'],
+  ['a fence four columns deep', '## Review canon\n\n- a\n    ```\n   # h\n    ```\n1. m\n', 'four or more columns'],
+  ['a fence behind a tab', '## Review canon\n\n- a\n\t```\n  # h\n\t```\n1. m\n', 'four or more columns'],
+  ['a pre block', '## Review canon\n\n1. a\n\n<pre>\n\n## hid\n</pre>\n1. m\n', 'HTML block'],
+  ['a pre block in a list item', '## Review canon\n\n- <pre>\n  # hid\n  </pre>\n1. m\n', 'HTML block'],
+  ['a processing instruction', '## Review canon\n\n<?php\n## hid\n?>\n1. m\n', 'HTML block'],
+  ['a heading right below an HTML line', '## Review canon\n\n<details>\ntext\n## hid\n</details>\n1. m\n', 'HTML block'],
+  ['an import at the end of a sentence', '## Review canon\n\n1. See @rules.md.\n', 'imports a file', (d) => write(path.join(d, 'rules.md'), 'x')],
+  ['an import of a heading', '## Review canon\n\n1. See @rules.md#part\n', 'imports a file', (d) => write(path.join(d, 'rules.md'), 'x')],
+  ['an import behind the end of a comment', '## Review canon\n\n1. a\n\n<!-- x\n--> @rules.md\n', 'imports a file', (d) => write(path.join(d, 'rules.md'), 'x')],
+  ['an Invariants heading behind a BOM', '\uFEFF## Invariants\n\n1. x\n\n## Review canon\n\n1. y\n', "'Invariants' heading outside"],
+  ['two Invariants groups', '## Review canon\n\n### Front\n\n#### Invariants\n\n1. a\n\n### Back\n\n#### Invariants\n\n1. b\n', "has 2 'Invariants'"],
+  ['an underlined heading', '## Review canon\n\n1. x\n\nNext part\n---------\n\ntext\n', 'underlined heading'],
+  ['text below the closing note', mvSection + mvNote + '\n3. **Late rule.**\n', 'below the closing note'],
+  ['no rules', '## Review canon\n\n' + mvIntro, 'holds no rules'],
+  ['an import of an existing file', '## Review canon\n\n@rules.md\n', 'imports a file', (d) => write(path.join(d, 'rules.md'), 'x')],
+  ['bytes that are no UTF-8', Buffer.concat([Buffer.from(mvSection), Buffer.from([0xff])]), 'not valid UTF-8'],
+]
+// A name that the home folder holds on every machine is not certain, so the case creates none: `@~` is the folder itself.
+mvRefusals.push(['an import from the home folder', '## Review canon\n\n1. x\n\n@~/\n', 'imports a file'])
+mvRefusals.forEach(([name, memory, rx, prep], i) => T(`MV5 ${name} is refused`, () => {
+  const d = mvRepo(`canon-refuse-${i}`, memory)
+  if (prep) prep(d)
+  const p = planCanonMove(d, templates)
+  ok(p.state === 'refused' && m(p.reason, rx), JSON.stringify(p))
+}))
+T('MV5 a canon that is not the root CLAUDE.md plans nothing', () => {
+  for (const c of ['REVIEW.md', '.claude/CLAUDE.md', 7]) {
+    ok(planCanonMove(mvRepo('canon-none', mvSection, JSON.stringify({ review: { canon: c } })), templates).state === 'none', c)
+  }
+  ok(planCanonMove(mvRepo('canon-none', mvSection, '{bad'), templates).state === 'none', 'invalid JSON')
+})
+T('MV6 a CRLF CLAUDE.md keeps its line ends, an @mention is no import, and a section in the middle keeps what follows', () => {
+  const tail = '## Last\r\n\r\ntext\r\n'
+  const p = planCanonMove(mvRepo('canon-crlf', '## Review canon\r\n\r\n1. Ask @owner.\r\n2. y\r\n\r\n' + tail), templates)
+  ok(p.state === 'ready', JSON.stringify(p))
+  const text = p.files.find((f) => f.name === 'CLAUDE.md').data.toString('utf8')
+  ok(!/(?<!\r)\n/.test(text) && text.endsWith('1. Ask @owner.\r\n2. y\r\n\r\n' + tail), JSON.stringify(text))
+  const review = p.files.find((f) => f.name === 'REVIEW.md').data.toString('utf8')
+  ok(!review.includes('\r') && review.endsWith('\n\n1. Ask @owner.\n2. y\n'), JSON.stringify(review))
+})
+T('MV10 a heading inside a comment ends no part, and a comment mark in a code span opens nothing', () => {
+  const rules = '1. a `<!--` b\n\n<!-- old:\n### Retired\n\n## Older\n2. b\n-->\n\n3. c\n'
+  const p = planCanonMove(mvRepo('canon-comment', '## Review canon\n\n### Invariants\n\n' + rules.replace('`<!--`', 'x') + '\n### Gotchas\n\ng\n\n## Commands\n\nrun\n'), templates)
+  ok(p.state === 'ready', JSON.stringify(p))
+  const text = p.files.find((f) => f.name === 'CLAUDE.md').data.toString('utf8')
+  ok(text.endsWith(rules.replace('`<!--`', 'x') + '\n## Commands\n\nrun\n'), text)
+  // Outside the section, the mark in the span must not hide the canon heading.
+  ok(planCanonMove(mvRepo('canon-comment', 'Use `<!--` here.\n\n' + mvSection), templates).state === 'ready', 'a code span opened a comment')
+})
+T('MV6 a BOM stays in front of the moved section', () => {
+  const p = planCanonMove(mvRepo('canon-bom', '\uFEFF## Review canon\n\n1. a\n'), templates)
+  ok(p.state === 'ready' && p.files[1].data.toString('utf8').startsWith('\uFEFF## Invariants\n') && !p.files[0].data.includes('\uFEFF'), JSON.stringify(p))
+})
+T('MV10 an empty comment closes on its own line, and a placeholder in angle brackets is no HTML block', () => {
+  for (const c of ['<!-->', '<!--->']) {
+    const p = planCanonMove(mvRepo('canon-empty-comment', `# <REPO>\n\n- <purpose>\n\n## Review canon\n\n### Invariants\n\n1. a\n${c}\n\n### Gotchas\n\ng\n\n## Tail\n\n<!-- later -->\n`), templates)
+    ok(p.state === 'ready' && same(p.leftOut, ['Gotchas']) && p.files[1].data.toString('utf8').endsWith('## Tail\n\n<!-- later -->\n'), JSON.stringify(p))
+  }
+})
+T('MV10 an empty heading ends the section', () => {
+  const p = planCanonMove(mvRepo('canon-empty-heading', '## Review canon ##\n\n### Invariants ###\n\n1. a\n\n##\ntail\n'), templates)
+  ok(p.state === 'ready', JSON.stringify(p))
+  const [review, memory] = p.files.map((f) => f.data.toString('utf8'))
+  ok(review.endsWith('1. a\n') && memory.endsWith('1. a\n\n##\ntail\n'), memory)
+})
+T('MV7 a failed write restores the files before it', () => {
+  const d = mvRepo('canon-rollback', mvHead + mvSection)
+  const before = mvFiles(d)
+  const p = planCanonMove(d, templates)
+  p.files[2] = { ...p.files[2], name: 'no-such-dir/.harness.json' }
+  const r = applyCanonMove(d, p)
+  ok(!r.ok && m(r.error, 'no-such-dir') && same(mvFiles(d), before), JSON.stringify(r))
+})
+T('MV8 a REVIEW.md that appears after the plan survives', () => {
+  const d = mvRepo('canon-race', mvHead + mvSection)
+  const p = planCanonMove(d, templates)
+  write(path.join(d, 'REVIEW.md'), 'mine')
+  const before = mvFiles(d)
+  const r = applyCanonMove(d, p)
+  ok(!r.ok && !r.unrestored.length && same(mvFiles(d), before), JSON.stringify(r))
+})
 
 // --- RT1: a retired file is named, never removed (ADR 0220) ------------------------------------------
 // docs/build.ps1 is a docs wrapper that the scaffold no longer places (docs/build.mjs replaces it). A

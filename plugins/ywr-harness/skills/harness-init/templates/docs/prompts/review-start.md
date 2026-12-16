@@ -7,8 +7,9 @@ for its task notification before you edit anything. Then dispose of its findings
   tool), the record says that the cap can hide findings.
 - Record the usage line of the task notification as printed: the duration, the tool uses and the tokens of the review
   agent. When the notification carries no usage line, record that.
-- The review reads the review canon from `CLAUDE.md`: its `## Review canon` section, or a canon file that `CLAUDE.md`
-  imports. It also reads a root `REVIEW.md` from the commit of `origin/HEAD`, never from the working tree. Record the
+- The review canon is the file that `.harness.json` `review.canon` names. The review reads a root `REVIEW.md` from the
+  commit of `origin/HEAD`, never from the working tree. It reads a `## Review canon` section of `CLAUDE.md`, or a canon
+  file that `CLAUDE.md` imports, because the session loads `CLAUDE.md`. Record the
   `review canon:` line that the gate emitter printed last before the review call. For NOT IMPORTED, NOT ON
   origin/HEAD and NO origin/HEAD, `/ywr-harness:slice-close` adds an import and runs the emitter again before the
   review, so that last line says `(imported by CLAUDE.md)`. When that last line says NOT FOUND, or one of those three

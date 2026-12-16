@@ -502,9 +502,6 @@ test('SR25 3b each row: a real seed placement, absent from the current seed, a w
       // .claude/CLAUDE.md is no placement; its seed text is CLAUDE.md's.
       const placed = J(base, f === '.claude/CLAUDE.md' ? 'CLAUDE.md' : f)
       const isFile = fs.existsSync(placed) && fs.statSync(placed).isFile()
-      // REVIEW.md is the one retired file: no scaffold places it, but a repo that an earlier scaffold seeded keeps it
-      // and an import can load it as the review canon, so the hook still scans it for retired text.
-      if (f === 'REVIEW.md' && !isFile) continue
       if (!isFile) { tableFails.push(`${f}: the real init.mjs places no such seed`); continue }
       if (squashed(read(placed)).includes(row.phrase)) tableFails.push(`${row.phrase}: the current seed ${f} holds it`)
     }
@@ -557,8 +554,8 @@ test(`SR26 ${histName}`, { skip: tagsOk ? false : 'no ywr-harness--v* release ta
   names.forEach((n, i) => { text[n] = got[i] === null ? null : squashed(got[i].text) })
   const fails = []
   for (const s of specs) {
-    // The REVIEW.md seed left the scaffold, so the release that removed it has no seed to lack the phrase; the release
-    // before must still hold it.
+    // The releases from ADR 0217 to ADR 0298 ship no REVIEW.md seed, so a row of that range has no seed to lack the
+    // phrase; the release before must still hold it.
     if (text[s.at] === undefined || text[s.at] === null) { if (s.file !== 'REVIEW.md') fails.push(`${s.phrase} @ ${s.file}: no seed at ${s.at}`) }
     else if (text[s.at].includes(s.phrase)) fails.push(`${s.phrase} @ ${s.file}: the seed of its release still holds it (${s.at})`)
     if (!text[s.before] || !text[s.before].includes(s.phrase)) fails.push(`${s.phrase} @ ${s.file}: the seed of the release before does not hold it (${s.before})`)
@@ -618,7 +615,7 @@ test('SR30 3b drift and retired text: two banner lines in that order, the drift 
   }
 })
 
-// 3d. The review canon (ADR 0215, ADR 0217, ADR 0274), on the same copy. The seed declares the canon `CLAUDE.md`, a
+// 3d. The review canon (ADR 0215, ADR 0217, ADR 0274), on the same copy. The fixture first declares the canon `CLAUDE.md`, a
 //     memory file that the session loads at its start, so it needs no import: nothing prints. The import cases below run
 //     on a root CANON.md that `.harness.json` declares as the canon, a file that /code-review never reads by itself. A
 //     CLAUDE.md that is a folder imports nothing: the canon part and one Korean line that names the canon. A declared or
@@ -638,13 +635,14 @@ const canonLine = (out) => {   // the canon line in the banner and the canon par
   return j !== null && /review canon `CANON\.md`/iu.test(sys) && ctx.includes(canonPart)
 }
 let run3dFirst
-test('SR36 3d fixture: the seed declares canon CLAUDE.md and imports nothing', async () => {
+test('SR36 3d fixture: the seed declares canon REVIEW.md and imports nothing; the copy declares CLAUDE.md', async () => {
   hjText = read(hjPath)
   setContent(J(cp, 'REVIEW.md'), '# Review canon\n\n1. An invariant.\n')
   setContent(J(cp, 'CANON.md'), '# Review canon\n\n1. An invariant.\n')
   setCopyClaude('')
+  setCopyCanon('CLAUDE.md')
   run3dFirst = await run(cp)
-  assert.ok(/"canon":\s*"CLAUDE\.md"/iu.test(hjText) && !/(^|\s)@\S/u.test(seedText), 'the seed no longer declares a memory-file canon or holds an @ import')
+  assert.ok(/"canon":\s*"REVIEW\.md"/u.test(hjText) && !/(^|\s)@\S/u.test(seedText), 'the seed no longer declares the root REVIEW.md or holds an @ import')
 })
 test('SR37 3d a canon in CLAUDE.md needs no import, a root REVIEW.md the declaration does not name is not checked: nothing prints', async () => {
   assertEmptyStdout(run3dFirst)
@@ -660,9 +658,9 @@ test('SR38 3d a CLAUDE.md that is no file imports nothing: the canon part alone,
   if (j === null) canonFails.push('stdout is not valid JSON')
   else {
     if (!/^\[hook:scaffold-refresh-nudge\] .+review canon `CANON\.md`.+ywr-harness ADR 0215/iu.test(sys) || sys.includes('\n')) canonFails.push(`systemMessage is not one canon line: [${sys}]`)
-    if (!sys.includes('`## Review canon`') || !sys.includes('ywr-harness ADR 0274')) canonFails.push(`systemMessage does not name the \`## Review canon\` section and ywr-harness ADR 0274: [${sys}]`)
+    if (!sys.includes('root REVIEW.md로 옮기고') || !sys.includes('기본 브랜치에 올라간 뒤부터') || sys.includes('## Review canon') || !sys.includes('ywr-harness ADR 0274')) canonFails.push(`systemMessage does not name the move to the root REVIEW.md alone and ywr-harness ADR 0274: [${sys}]`)
     if (!ctx.startsWith(canonPart) || has(ctx, ruleMark)) canonFails.push(`additionalContext is not the canon part alone: [${ctx}]`)
-    if (!ctx.includes('## Review canon') || !ctx.includes('review.canon')) canonFails.push(`additionalContext does not name the section and the review.canon move: [${ctx}]`)
+    if (!ctx.includes('into the root REVIEW.md, sets review.canon') || !ctx.includes('only after REVIEW.md lands on the default branch') || ctx.includes('## Review canon')) canonFails.push(`additionalContext does not name the root REVIEW.md alone and the review.canon move: [${ctx}]`)
   }
   assert.deepEqual(canonFails, [], `${canonFails.join(' · ')}\n--- output ---\n${r.out}`)
 })
@@ -726,6 +724,22 @@ test('SR44 3d .claude/CLAUDE.md imports @../CANON.md: nothing prints', async () 
   const r = await run(cp)
   rm(J(cp, '.claude'))
   assertEmptyStdout(r)
+})
+// On a case-insensitive disk `review.md` is the root REVIEW.md itself, so the advice must delete nothing. On a
+// case-sensitive disk it is a second file, and the move-and-delete advice stands. Mutation anchor: a fixed `false`
+// for the same-file verdict gives the delete advice on Windows.
+test('SR44b 3d a canon that spells the root REVIEW.md in another letter case: no delete advice when both names are one file', async () => {
+  const oneFile = fs.existsSync(J(cp, 'review.md'))
+  if (!oneFile) setContent(J(cp, 'review.md'), '# Review canon\n\n1. An invariant.\n')
+  setCopyCanon('review.md')
+  const r = await run(cp)
+  if (!oneFile) rm(J(cp, 'review.md'))
+  const { j, sys, ctx } = halves(r.out)
+  assert.ok(j !== null && ctx.includes(canonPart), r.out)
+  assert.equal(sys.includes('를 지우세요'), !oneFile, sys)
+  assert.equal(sys.includes('파일은 지우지 마세요'), oneFile, sys)
+  assert.equal(ctx.includes('and deletes `review.md`'), !oneFile, ctx)
+  assert.equal(ctx.includes('It deletes no file.'), oneFile, ctx)
 })
 test('SR45 3d a declared canon that does not exist: nothing prints', async () => {
   // A declared canon that does not exist is not checked: the emitter names it NOT FOUND instead.

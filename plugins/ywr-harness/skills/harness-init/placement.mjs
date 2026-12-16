@@ -76,8 +76,8 @@ export const GUARDED = pairs([
 ])
 
 export const SEED = pairs([
-  // CLAUDE.md holds the starter review canon in its `## Review canon` section (ywr-harness ADR 0217).
-  // Every session loads the file, so /code-review reads the invariants with no import.
+  // CLAUDE.md holds the short invariants for a session that writes. The review rules are in the first-run
+  // seed REVIEW.md (ywr-harness ADR 0298).
   ['CLAUDE.md', 'CLAUDE.md'],
   ['gitattributes', '.gitattributes'],
   // The root ignore keeps the html surfaces out of the first commit and makes the shipped
@@ -96,10 +96,12 @@ export const SEED = pairs([
 ])
 
 // Placed only on a run that finds no `.harness.json`, and never on a re-run. The template's `handoff`
-// key names this path, but a repo that already has a declaration may keep its resume doc elsewhere,
-// so a re-run must not add a second one (ywr-harness ADR 0287).
+// and `review.canon` keys name these paths, but a repo that already has a declaration may keep its resume
+// doc or its review canon elsewhere, so a re-run must not add a second one (ywr-harness ADR 0287,
+// ywr-harness ADR 0298).
 export const SEED_FIRST_RUN = pairs([
   ['docs/handoff.md', 'docs/handoff.md'],
+  ['REVIEW.md', 'REVIEW.md'],
 ])
 
 // Files that the scaffold no longer places. A re-run never deletes, so init.mjs names each one it

@@ -66,7 +66,7 @@ textCase('T3 reference.md carries the moved detail (rebase overlap command, igno
     'did not re-confirm',
     'none checked',
     r`A \`small\` or \`full\` tier runs \`medium\` \(ywr-harness ADR 0218\), with the files\s+as a path target`,
-    esc("Skill({skill: 'code-review', args: 'medium --max-findings default <file> <file> ...'})"),
+    esc("Skill({skill: 'code-review', args: 'medium --include-pre-existing --max-findings default <file> <file> ...'})"),
     'facts 251 and 255',
     r`When any listed path holds a space, a quote, a backslash, a control character or a non-ASCII\s+character, starts with \`-\`, holds only digits, names a branch or a level such as \`high\`, or no\s+longer exists in the tree, use the stage-2 call with no target for the whole re-arm`,
     r`Nobody probed many\s+files`,
@@ -86,15 +86,17 @@ textCase('C1b stage 1: a cloud close with no merge base runs one --deepen=200 fe
     r`check the review base \(ywr-harness ADR 0281\)`],
   ['adds no deepen step', r`(?m)^git fetch --unshallow`])
 // C2: the review is /code-review at `medium` for both review tiers (ADR 0215, ADR 0218). What can regress silently is
-// the workflow call back in the table, a level other than `medium`, a target the close never chose, a lost `--max-findings default` that lets a saved cap through, or a
+// the workflow call back in the table, a level other than `medium`, a target the close never chose, a lost `--max-findings default` that lets a saved cap through, a lost `--include-pre-existing` (ADR 0297), or a
 // close that reads the canon file as if the command did.
 textCase('C2 stage 2: /code-review through the Skill tool, small and full run medium (ADR 0218), no target, default cap, the canon through CLAUDE.md', skill,
-  [esc("| `small` | `Skill({skill: 'code-review', args: 'medium --max-findings default'})` |"),
-    esc("| `full` | `Skill({skill: 'code-review', args: 'medium --max-findings default'})` |"),
+  [esc("| `small` | `Skill({skill: 'code-review', args: 'medium --include-pre-existing --max-findings default'})` |"),
+    esc("| `full` | `Skill({skill: 'code-review', args: 'medium --include-pre-existing --max-findings default'})` |"),
     r`at \`medium\` for both review tiers \(ywr-harness ADR 0218\)`,
     r`built-in \`/code-review\` command \(ywr-harness ADR 0215\)`,
     'with no target',
     r`Pass \`--max-findings default\` as written`,
+    r`Pass \`--include-pre-existing\` as written too`,
+    r`Pass no \`--include-nits\` \(ywr-harness ADR 0297\)`,
     esc('`git log --oneline origin/HEAD..HEAD`'),
     "record that the commit list and the review's base are unknown",
     'Wait for its task notification',

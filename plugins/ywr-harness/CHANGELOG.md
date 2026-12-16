@@ -16,18 +16,28 @@
 > 클라우드 세션에서는 저장소의 `.harness-version` 스탬프보다 새 버전 항목의 이 불릿만 Claude 를 거쳐
 > 전달됩니다 (ywr-harness ADR 0253). 철자가 다르거나 불릿 중간에 있으면 표시로 읽지 않습니다.
 
+## v0.101.6 — 2026-12-16
+
+- 슬라이스 마감 리뷰가 **이번 변경 전부터 있던 버그**를 다시 보고합니다 (ywr-harness ADR 0297). Claude Code 2.1.348 부터 `/code-review` 는 Opus 5.5 와 Fable 에서 `max` 미만일 때 사소한 지적(nit)과 기존 버그를 기본으로 숨깁니다. `/ywr-harness:slice-close` 와 `/ywr-harness:loop-run` 은 이제 리뷰를 `--include-pre-existing` 과 함께 부릅니다. 기존 버그는 전처럼 마감에서 고치거나, 읽어 보니 사실이 아니라고 기록합니다.
+- 사소한 지적은 숨긴 채로 둡니다. 보안 문제이거나 `REVIEW.md` 규칙을 어긴 것이면 사소해도 계속 나옵니다. `CLAUDE.md` 규칙을 어긴 것은 사소한 지적으로 분류되어 숨겨질 수 있습니다. 그래서 아래처럼 리뷰 기준의 기본 위치도 바뀝니다.
+- `/ywr-harness:harness-init` 이 **새 저장소**의 리뷰 기준을 루트 `REVIEW.md` 에 만듭니다 (ywr-harness ADR 0298). `CLAUDE.md` 에는 같은 번호의 짧은 규칙 목록(`## Invariants`)이 들어가고, `.harness.json` 의 `review.canon` 은 `REVIEW.md` 를 가리킵니다. 이미 `.harness.json` 이 있는 저장소에는 다시 실행해도 `REVIEW.md` 를 만들지 않습니다.
+- **수동 조치:** `.harness.json` 의 `review.canon` 이 `CLAUDE.md` 인 저장소만 해당합니다. `/ywr-harness:harness-init` 을 실행하면 리뷰 기준을 루트 `REVIEW.md` 로 옮길지 한 번 묻습니다 (ywr-harness ADR 0299). 동의하면 `## Review canon` 섹션의 규칙과 주의점을 `REVIEW.md` 로 그대로 옮기고, `CLAUDE.md` 에는 규칙을 `## Invariants` 로 남기고, `review.canon` 을 바꿉니다. 동의하지 않으면 아무것도 옮기지 않습니다. 자동으로 나눌 수 없는 모양이면 이유를 알려 주고 멈춥니다. 옮긴 `REVIEW.md` 는 기본 브랜치에 올라간 뒤부터 리뷰에 적용됩니다.
+- 리뷰 기준 파일을 `CLAUDE.md` 가 import 하지 않을 때 나오는 세션 시작 안내는 이제 옮길 곳으로 루트 `REVIEW.md` 만 권합니다. 예전에는 `CLAUDE.md` 의 `## Review canon` 섹션도 함께 권했습니다. import 줄을 추가하는 방법은 그대로 쓸 수 있습니다. Windows 에서 `review.canon` 이 `review.md` 처럼 대소문자만 다르면 같은 파일을 지우라고 안내하던 버그도 고쳤습니다.
+- 이전 버전의 수동 조치 안내 여섯 개를 바로잡았습니다. 다섯 개는 저장소 파일을 바꾸는 명령을 `/ywr-harness:update` 로 잘못 적었습니다. 그 명령은 플러그인만 갱신하고, 저장소 파일은 `/ywr-harness:harness-init` 이 바꿉니다. 나머지 하나는 v0.101.0 에서 지운 상태바 설치 스크립트를 실행하라고 안내했습니다.
+- `--include-pre-existing` 플래그는 Claude Code 2.1.339 이상에서 동작합니다. 그보다 낮은 버전은 플래그를 리뷰 대상으로 잘못 읽을 수 있으니 Claude Code 를 최신으로 유지하세요.
+
 ## v0.101.5 — 2026-12-15
 
 - `docs/check_docs.mjs` 가 문서의 제어 문자를 그대로 터미널에 찍지 않습니다 (dist #22). 예전에는 비 ASCII 문자만 이스케이프해서, spec 이나 ADR 의 제목, 문장 일부, placeholder, 파일 경로에 숨은 ESC 같은 제어 문자가 그대로 출력됐습니다. 그런 문자는 앞의 판정 줄을 덮어쓰거나 가짜 OK 줄을 만들거나 창 제목을 바꿀 수 있었습니다. 이제 각 제어 문자(C0 · C1)와 DEL 은 `\x1b` 처럼 찍힙니다. 탭도 `\x09` 로 찍힙니다. 종료 코드는 그대로입니다. 문서 빌드(`node docs/build.mjs`)가 찍는 줄과 거부 메시지도 같은 규칙을 따르고, `--check` 모드에서는 빌드가 찍는 모든 줄이 ASCII 입니다.
 - 백슬래시는 그대로 찍힙니다. 그래서 문서에 글자 그대로 `\x1b` 라고 쓴 부분은 이스케이프된 ESC 와 똑같이 보입니다. 판정 줄은 여전히 파일과 줄 번호를 알려 줍니다.
 - STE-lite 게이트가 `ste` 로 시작하는 알 수 없는 `docs` 키를 대소문자와 상관없이 알려 줍니다. 예를 들어 `STE_LITE` 도 이제 `WARN` 줄을 받습니다.
-- **수동 조치:** 저장소에서 `/ywr-harness:update` 를 실행하세요. `docs/check_docs.mjs` 와 `docs/build_docs.mjs` 가 새 템플릿으로 바뀝니다. 이 파일을 손으로 고친 저장소는 그 수정이 새 템플릿으로 대체됩니다.
+- **수동 조치:** 이 버전 이상의 플러그인이 로드된 세션에서 `/ywr-harness:harness-init` 을 실행하고 결과를 커밋하세요. `docs/check_docs.mjs` 와 `docs/build_docs.mjs` 가 새 템플릿으로 바뀝니다. 이 파일을 손으로 고친 저장소는 그 수정이 새 템플릿으로 대체됩니다.
 
 ## v0.101.4 — 2026-12-10
 
 - 하네스의 최소 Node 버전이 24.22.3 에서 **24.24.0** 으로 올라갔습니다 (ywr-harness ADR 0295). 24.24.0 은 TLS · HTTP/2 · HTTPS 취약점 16건과 OpenSSL 3.5.10 을 담은 보안 릴리스입니다. 세션을 시작할 때 `node --version` 이 24.24.0 보다 낮으면 프롬프트 위의 안내 띠가 버전과 `/ywr-harness:setup` 을 알려 줍니다. 기능은 막히지 않습니다. Windows 에서는 `/ywr-harness:setup` 이 `winget` 으로 Node LTS 를 설치합니다.
 - 클라우드 세션은 Claude 클라우드 기본 이미지에 Node 24.24.0 이상이 들어올 때까지 Node 24.22.3 으로 돕니다. 그동안 클라우드 세션마다 같은 안내 띠가 뜨는 것은 예상된 동작이며, 아무것도 막지 않고 조치할 것도 없습니다.
-- **수동 조치:** 저장소에서 `/ywr-harness:update` 를 실행하세요. CI 워크플로가 하네스 스크립트용 Node 를 `24.22.3` 대신 `24.24.0` 으로 설치하게 바뀝니다.
+- **수동 조치:** 이 버전 이상의 플러그인이 로드된 세션에서 `/ywr-harness:harness-init` 을 실행하고 결과를 커밋하세요. CI 워크플로가 하네스 스크립트용 Node 를 `24.22.3` 대신 `24.24.0` 으로 설치하게 바뀝니다.
 
 ## v0.101.3 — 2026-12-10
 
@@ -53,7 +63,7 @@
 
 - 상태바의 컨텍스트 표시가 바뀌었습니다. Claude Code 2.1.336 부터 컨텍스트 퍼센트는 모델 창(1M)이 아니라 auto-compact 창(조직 설정 400K)에 대한 비율입니다. 그런데 상태바는 그 뒤에 모델 창을 붙여 `ctx 41%/1M` 처럼 보여 줬습니다. 실제로는 400K 의 41%, 약 164K 토큰입니다. 이제 상태바는 auto-compact 창을 계산해 `ctx 41%/400k` 처럼 보여 줍니다. 창 크기는 퍼센트가 20% 이상일 때만 붙고, 반올림 때문에 `390k` 나 `410k` 로 보일 수 있습니다. 2.1.336 이전 Claude Code 에서는 예전처럼 `/1M` 을 붙입니다.
 - 클라우드 세션의 `/ywr-harness:slice-close` 는 close 중에 SessionStart 알림이 요청한 push 를 보내도 됩니다. 예전 문구는 close 중에 마지막 알림 외의 push 를 모두 막아서, 알림의 요청과 부딪혔습니다.
-- **수동 조치:** 상태바 설치본은 플러그인 업데이트로 바뀌지 않습니다. 세션에서 `node "${CLAUDE_PLUGIN_ROOT}/statusline/install.mjs"` 실행을 요청해 설치본을 갱신하세요.
+- 이 버전의 상태바 설치본은 플러그인 업데이트로 바뀌지 않았습니다. v0.101.0 부터는 조직 관리 설정이 상태바를 적용하므로 할 일은 없습니다.
 
 ## v0.100.4 — 2026-12-04
 
@@ -71,7 +81,7 @@
 ## v0.100.1 — 2026-12-03
 
 - 하네스 CI 템플릿(`.github/workflows/harness-gates.yml`)의 `actions/setup-node` 고정 버전을 v7.1.0에서 v7.2.0으로 올렸습니다. 같은 v7 안의 갱신입니다.
-- **수동 조치:** 저장소에서 `/ywr-harness:update` 를 실행하세요. 바뀐 `harness-gates.yml` 은 그때 저장소에 들어갑니다.
+- **수동 조치:** 이 버전 이상의 플러그인이 로드된 세션에서 `/ywr-harness:harness-init` 을 실행하고 결과를 커밋하세요. 바뀐 `harness-gates.yml` 은 그때 저장소에 들어갑니다.
 
 ## v0.100.0 — 2026-12-03
 
@@ -124,13 +134,13 @@
 
 - CI 워크플로 `harness-gates.yml` 의 중복 실행 방지(`dedupe`)가 이제 같은 커밋의 **pull request 런만** 인정합니다 (ywr-harness ADR 0277). 지금까지는 수동 실행(`workflow_dispatch`) 런도 인정했는데, 그 런의 시크릿 스캔은 검사할 커밋 범위가 없습니다. 그래서 그 커밋으로 `main` 을 fast-forward 하면 push 런의 게이트와 시크릿 스캔이 건너뛰어져, 어느 CI 런도 그 커밋들을 스캔하지 않았습니다. 런 목록은 이제 모든 페이지를 읽고, 게이트를 건너뛸 때는 근거가 된 런 번호를 런 요약에 `notice` 로 남깁니다.
 - `.harness.json` 의 `handoff` 가 공백뿐이면 이제 경고를 내고, 게이트 에미터는 `handoff: none declared` 대신 `handoff: rejected` 줄을 인쇄합니다 (ywr-harness ADR 0251).
-- **수동 조치:** 저장소에서 `/ywr-harness:update` 를 실행하세요. 바뀐 `harness-gates.yml` 과 `scripts/harness/harness_config.mjs` 는 그때 저장소에 들어갑니다.
+- **수동 조치:** 이 버전 이상의 플러그인이 로드된 세션에서 `/ywr-harness:harness-init` 을 실행하고 결과를 커밋하세요. 바뀐 `harness-gates.yml` 과 `scripts/harness/harness_config.mjs` 는 그때 저장소에 들어갑니다.
 - `.harness.json` 의 주석(`//runner` 등)에 아직 `pwsh` 가 보이면, v0.93.0 에서 없어진 runner 입니다. `harness-init` 은 이 파일을 덮어쓰지 않으니 주석을 직접 고치세요.
 
 ## v0.98.0 — 2026-12-02
 
 - 하네스의 최소 Node 버전이 22.0 에서 **24.22.3** 으로 올라갔습니다 (ywr-harness ADR 0275). 세션을 시작할 때 `node --version` 이 24.22.3 보다 낮으면 프롬프트 위의 안내 띠가 버전과 `/ywr-harness:setup` 을 알려 줍니다. Windows 에서는 `/ywr-harness:setup` 이 `winget` 으로 Node LTS 를 설치합니다. 하네스의 CI 와 클라우드 환경은 모두 Node 24.22.3 에서 돕니다.
-- **수동 조치:** 저장소에서 `/ywr-harness:update` 를 실행하세요. CI 워크플로가 하네스 스크립트용 Node 를 `22` 대신 `24.22.3` 으로 설치하게 바뀝니다. 그 전까지 저장소의 CI 는 최소 버전보다 낮은 Node 22 로 하네스를 돌립니다.
+- **수동 조치:** 이 버전 이상의 플러그인이 로드된 세션에서 `/ywr-harness:harness-init` 을 실행하고 결과를 커밋하세요. CI 워크플로가 하네스 스크립트용 Node 를 `22` 대신 `24.22.3` 으로 설치하게 바뀝니다. 그 전까지 저장소의 CI 는 최소 버전보다 낮은 Node 22 로 하네스를 돌립니다.
 - `/ywr-harness:slice-close` 가 `CLAUDE.md` 에 붙이는 `## Review canon` 섹션의 첫 문장을 고쳤습니다. 리뷰가 canon 을 import 로만 읽는다고 했지만, import 가 없어도 기본 브랜치의 root `REVIEW.md` 는 읽습니다 (ywr-harness ADR 0274). 이미 붙은 섹션은 바뀌지 않으며, 그대로 써도 됩니다.
 - scaffold 가 새로 놓는 `docs/prompts/review-start.md` 는 게이트 에미터의 `review canon:` 줄이 `NO HEADING` 일 때 "리뷰가 canon 없이 돌았을 수 있다"고 기록하게 합니다. 지금까지는 "canon 없이 돌았다"고 단정했고, `/ywr-harness:slice-close` 와 문구가 달랐습니다. `harness-init` 은 이미 있는 사본을 덮어쓰지 않으니, 맞추려면 그 줄을 직접 고치세요.
 

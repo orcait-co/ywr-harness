@@ -17,7 +17,7 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/harness-init/init.mjs" --target <repo root>
 ```
 
 Add `--dry-run` to see the plan without writing. `--target` defaults to the current directory.
-Exit 0 = placed, 1 = a guard refused or a write failed, 2 = a usage error.
+Exit 0 = placed, 1 = a guard refused, a write failed or a requested canon move did not happen, 2 = a usage error.
 
 **Pull before you scaffold (ywr-harness ADR 0135).** Do not run `git fetch` yourself: `init.mjs` fetches the
 branch's upstream remote and `origin` itself, `--dry-run` included (ywr-harness ADR 0137). A failed or timed-out
@@ -53,12 +53,13 @@ Safe by construction, and the split is the reason to re-run rather than diff by 
   byte-identical and reported as preserved (template-only additions are reported on the same
   line, ywr-harness ADR 0051). A seed this repo does not have yet — e.g. the root `.gitignore` (ywr-harness ADR 0053)
   on a repo scaffolded before it existed — IS placed by a re-run: creation is not an overwrite.
-  One seed is the exception: `docs/handoff.md` is placed only on a run that finds no `.harness.json`, because a
-  repo that already has a declaration may keep its handoff elsewhere (ywr-harness ADR 0287). A re-run never adds it.
-- **Nothing is ever deleted.** Accumulated ADRs and specs are untouched.
+  Two seeds are the exception: `docs/handoff.md` and the root `REVIEW.md` are placed only on a run that finds no
+  `.harness.json`, because a repo that already has a declaration may keep its handoff or its review canon
+  elsewhere (ywr-harness ADR 0287, ywr-harness ADR 0298). A re-run never adds them. The one edit
+  of a seed is the canon move below, and it needs a yes of the member.
+- **No file of the repo is ever deleted.** Accumulated ADRs and specs are untouched.
 - **A retired file is named, never removed.** A file that an earlier release placed and this one no
-  longer places (today `docs/build.ps1`, replaced by `docs/build.mjs`, and the seven Python files that
-  `docs/build_docs.mjs`, `docs/check_docs.mjs` and `scripts/harness/*.mjs` replaced) gets one `retired: <path> —`
+  longer places, such as `docs/build.ps1` after `docs/build.mjs` replaced it, gets one `retired: <path> —`
   line when it is still in the target, on a dry run and a real run alike. The line asks the member to
   delete it with `git rm`. It changes neither the exit code nor the stamp.
 - **Placement writes LF** — no matter how the installed plugin cache was checked out
@@ -107,20 +108,20 @@ no report.
    the rebuild step.
 3. Write the repo's first ADR from `docs/adr/0000-template.md`. Record rejected options; that is
    what makes the record worth keeping.
-4. **Replace the starter invariants in the `## Review canon` section of `CLAUDE.md`** with this
-   repo's own review invariants (ywr-harness ADR 0217). `/code-review` reads that section, and until it
-   is rewritten reviews run against the generic starters only. When the repo has a root `REVIEW.md`
-   from an older scaffold, tell the member to keep the invariants in one of two places. One place is
-   the root `REVIEW.md`: set `review.canon` in `.harness.json` to `REVIEW.md` and delete the `## Review
-   canon` section, so that the review reads one canon. `/code-review` reads that file from the commit
-   of `origin/HEAD` with no import (ywr-harness ADR 0274). The read needs `refs/remotes/origin/HEAD`, and
-   `git remote set-head origin --auto` records it. A `REVIEW.md` edit reaches the review only after it
-   lands on the default branch. The other place is the `## Review canon` section: copy the invariants
-   and gotchas into it, set `review.canon` to `CLAUDE.md` and delete `REVIEW.md`.
+4. **Replace the starter invariants in the root `REVIEW.md` and in the `## Invariants` section of
+   `CLAUDE.md`** with this repo's own (ywr-harness ADR 0298). Keep the same number for the same rule in both
+   files: `REVIEW.md` states what the review checks, `CLAUDE.md` states the short rule for a session that
+   writes. Until they are rewritten, reviews run against the generic starters only. `/code-review` reads
+   `REVIEW.md` from the commit of `origin/HEAD` with no import (ywr-harness ADR 0274). The read needs
+   `refs/remotes/origin/HEAD`. When it is missing, ask the person to run `git remote set-head origin --auto`. An edit reaches the
+   review only after it lands on the default branch, so land the scaffold commit first.
+   A repo whose `.harness.json` declares `CLAUDE.md` as `review.canon` gets no `REVIEW.md` from a re-run.
+   `/code-review` can hide a violation of a `CLAUDE.md` rule as a nit (ywr-harness ADR 0297). §Review canon move below
+   handles that repo.
 5. Rebuild and commit `index.json` + `INDEX.md` with the source change.
 6. **Read the two stage prompts** the scaffold seeded, `docs/prompts/review-start.md` and
-   `docs/prompts/ready-report.md` (ywr-harness ADR 0180). The template declares both under `decision_prompts`
-   with no `check`, and they do nothing until the member types `/ywr-harness:auto on`. An existing
+   `docs/prompts/ready-report.md` (ywr-harness ADR 0180). The template declares both under `decision_prompts`.
+   They do nothing until the member types `/ywr-harness:auto on`. An existing
    `.harness.json` stays as it is. When the drift note names `decision_prompts`, tell the member to add
    the key. When the drift note names `review.docs_only`, the repository exempts the named paths
    from review and the template does not (ywr-harness ADR 0191). Tell the member to narrow the value
@@ -142,6 +143,29 @@ no report.
 If the run reported `SKIP build — docs/build.mjs exited <code>` or `SKIP build — docs/build.mjs is not in
 this repo`, the four surfaces do not exist yet: no tooling can query this repo's decisions until
 `node docs/build.mjs` succeeds.
+
+## Review canon move
+
+A run prints a `review canon: in CLAUDE.md` line when the repo keeps its review canon in `CLAUDE.md`
+(ywr-harness ADR 0299).
+
+- **The line says `can move it`**: ask the member once with AskUserQuestion, before the real run when a dry
+  run printed the line. Say what changes: the `## Review canon` section moves to a new root `REVIEW.md`,
+  `CLAUDE.md` keeps the rules under `## Invariants`, and `review.canon` names `REVIEW.md`. Give the reason:
+  `/code-review` can hide a broken `CLAUDE.md` rule as a nit. On a yes, run `init.mjs` again with
+  `--move-review-canon`. On a no, go on without the flag. Never pass the flag unasked. When nobody can
+  answer, leave the canon where it is and report the line.
+- **The line says `cannot move it`**: tell the member the printed reason. Offer to move the canon by hand,
+  and do it only after a yes.
+- **After a move**: when the run names parts that are `Only in REVIEW.md`, ask whether one of them also binds a
+  session that writes code, and copy such a part back into `CLAUDE.md`. Read the diff of `CLAUDE.md`, `REVIEW.md` and `.harness.json` with the member. Correct a
+  sentence that still calls `CLAUDE.md` the place of the canon. Offer to shorten each rule in
+  `CLAUDE.md` to one or two sentences, under the same number. Both files hold the full text until then. The
+  move takes effect after `REVIEW.md` lands on the default branch.
+
+A `review canon: NOT moved` line comes with exit 1. Quote the reason. On a real run, the placement itself
+completed unless the run also printed a `FAIL` line. With a `FAIL` line, say that the placement is not complete,
+and quote that line too. A dry run placed nothing.
 
 ## The execution layer
 

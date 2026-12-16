@@ -1,7 +1,7 @@
 // Scaffolds the docs-as-code shape into a repo. Placement is deterministic, with no model judgment.
 //
 // Run: node init.mjs --target <dir> [--dry-run] [--force] [--allow-upstream-ahead]
-//                    [--fetch-timeout-seconds N]
+//                    [--fetch-timeout-seconds N] [--move-review-canon]
 // Output goes to stdout through the one writer `say`. This script never writes to stderr. A caller
 // reads a crash from Node's own stderr report.
 //
@@ -11,7 +11,10 @@
 //   SEED         Created once, never overwritten. An existing seed is reported as preserved.
 //   SEED_CORPUS  A seed placed only when the repo holds no decision record.
 //   SEED_FIRST_RUN  A seed placed only when the repo has no .harness.json before the run (ywr-harness ADR 0287).
-// A retired file is no longer placed and is only reported. This script never deletes a file.
+// A retired file is no longer placed and is only reported. This script never deletes a file of the repo.
+//
+// --move-review-canon is the one flag that edits a seed: canon-move.mjs moves the review canon from CLAUDE.md to a
+// root REVIEW.md (ywr-harness ADR 0299). Without the flag, a run only prints that the move is possible.
 //
 // On a first run (no .harness-version stamp), an existing differing file at a toolchain path is
 // refused, not replaced (ywr-harness ADR 0055). --force replaces it. The stamp is withheld while a
@@ -21,7 +24,8 @@
 //   0  Placement completed, with or without preserved seeds and refusals.
 //   1  Target unusable, template missing, write failed, or a guard refused before any write
 //      (downgrade, ywr-harness ADR 0042; upstream ahead, ywr-harness ADR 0135). A failed pre-check
-//      fetch is one line, never an exit (ywr-harness ADR 0137).
+//      fetch is one line, never an exit (ywr-harness ADR 0137). A requested canon move that was refused
+//      or failed also exits 1, after the placement completed (ywr-harness ADR 0299).
 //   2  Usage error: an unknown flag or a value out of range.
 // A crash is never caught here. Node prints its uncaught-error report to stderr, which ends with a
 // `Node.js vNN.N.N` line, and exits 1. A caller tells a crash from verdict 1 by that trailer.
@@ -38,6 +42,7 @@ import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { git_result, git_absent, which_on_path } from '../../scripts/harness_git.mjs'
 import { TOOLCHAIN, INTRODUCED_IN, GUARD_MARKER, GUARDED, SEED, SEED_CORPUS, SEED_FIRST_RUN, RETIRED } from './placement.mjs'
+import { planCanonMove, applyCanonMove } from './canon-move.mjs'
 
 const WIN = process.platform === 'win32'
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -178,7 +183,7 @@ function* listFiles(dir, deep) {
   }
 }
 
-const usage = 'usage: node init.mjs --target <dir> [--dry-run] [--force] [--allow-upstream-ahead] [--fetch-timeout-seconds N]'
+const usage = 'usage: node init.mjs --target <dir> [--dry-run] [--force] [--allow-upstream-ahead] [--fetch-timeout-seconds N] [--move-review-canon]'
 
 async function main() {
   let values
@@ -191,6 +196,7 @@ async function main() {
         force: { type: 'boolean' },
         'allow-upstream-ahead': { type: 'boolean' },
         'fetch-timeout-seconds': { type: 'string' },
+        'move-review-canon': { type: 'boolean' },
       },
       strict: true,
       allowPositionals: false,
@@ -204,6 +210,7 @@ async function main() {
   const dryRun = Boolean(values['dry-run'])
   const force = Boolean(values.force)
   const allowUpstreamAhead = Boolean(values['allow-upstream-ahead'])
+  const moveCanon = Boolean(values['move-review-canon'])
   // The bound on the pre-check fetch (ywr-harness ADR 0137). Tests lower it to reach the timeout path.
   let fetchTimeoutSeconds = 10
   if (values['fetch-timeout-seconds'] !== undefined) {
@@ -614,16 +621,18 @@ async function main() {
   }
 
   // The declaration is read before the SEED loop, because that loop places `.harness.json` itself.
-  // A repo that has one may keep its handoff elsewhere, so the first-run seeds skip it (ywr-harness ADR 0287).
+  // A repo that has one may keep its handoff or its review canon elsewhere, so the first-run seeds skip it
+  // (ywr-harness ADR 0287, ywr-harness ADR 0298).
   const hadDeclaration = isFile(path.join(root, '.harness.json'))
 
   let considered = 0
   for (const [k, v] of TOOLCHAIN) { place(k, v, true); considered++ }
   for (const [k, v] of GUARDED) { placeGuarded(k, v); considered++ }
-  for (const [k, v] of SEED) { place(k, v, false); considered++ }
+  // Before the SEED loop: a run that stops here leaves no `.harness.json`, so the next run still places these.
   if (!hadDeclaration) {
     for (const [k, v] of SEED_FIRST_RUN) { place(k, v, false); considered++ }
   }
+  for (const [k, v] of SEED) { place(k, v, false); considered++ }
 
   // The corpus seed is placed only when the repo holds no decision records, whatever their naming
   // convention (prefixed, bare-numbered or dated names) or home. A second 0001 would fork the decision history.
@@ -966,6 +975,11 @@ async function main() {
     return `template has ${missing.length} line(s) this seed lacks, e.g. '${missing[0]}'`
   }
 
+  // The review canon move (ywr-harness ADR 0299) runs before the report, so each line below can name a file that it edited.
+  const plan = planCanonMove(root, templates)
+  const moveResult = moveCanon && plan.state === 'ready' && !dryRun && !failed.length ? applyCanonMove(root, plan) : null
+  const movedFiles = moveResult?.ok ? plan.files.map((f) => f.name) : []
+
   const mode = dryRun ? ' (dry run — nothing written)' : ''
   say(`harness-init -> ${root}${mode}`)
   const refusedTotal = refused.length + firstRunRefused.length + introducedRefused.length
@@ -996,7 +1010,8 @@ async function main() {
     let note = ''
     const rel = seedRelByDest.get(f)
     if (rel && ciIncludes(DRIFT_SEEDS, rel)) note = getSeedDriftNote(rel, f)
-    if (note) say(`  = ${f} (existing seed preserved — ${note})`)
+    if (movedFiles.includes(f)) say(`  = ${f} (existing seed not replaced — the review canon move below edited it)`)
+    else if (note) say(`  = ${f} (existing seed preserved — ${note})`)
     else say(`  = ${f} (existing seed preserved — not overwritten)`)
   }
   for (const f of refused) {
@@ -1007,6 +1022,18 @@ async function main() {
     say('        [ "$SLICE_RETRO" = "0" ] || node scripts/harness/harness_retro.mjs || true')
   }
   for (const f of skippedSeed) say(`  - ${f}`)
+  // A re-run never places REVIEW.md, so it names the gap when the declaration or the CLAUDE.md it just placed
+  // points at a file that is not there (ywr-harness ADR 0298).
+  if (hadDeclaration && !isFile(path.join(root, 'REVIEW.md'))) {
+    let canon = null
+    try { canon = JSON.parse(readTextFile(path.join(root, '.harness.json')))?.review?.canon } catch { /* named as unreadable below */ }
+    const declared = typeof canon === 'string' && path.relative(root, path.resolve(root, canon)) === 'REVIEW.md'
+    if (declared || created.includes('CLAUDE.md')) {
+      const shown = typeof canon === 'string' ? `'${canon.replace(FLATTEN, ' ').slice(0, 200)}'` : 'not declared or not readable'
+      say(`  review canon: this repo has no root REVIEW.md, and ${declared ? 'review.canon names it' : 'the new CLAUDE.md seed points at it'} (review.canon: ${shown}). A re-run never places it (ywr-harness ADR 0298).`)
+      say(`      Copy ${path.join(templates, 'REVIEW.md')} to the repo root and set review.canon to REVIEW.md, or put the review rules where review.canon points.`)
+    }
+  }
   // A retired file is named so the reader removes it. It is never a `~` or `!` line, which
   // report-issue's dry-run parser reads as drift. It has no effect on the exit code or the stamp.
   for (const r of RETIRED) {
@@ -1037,7 +1064,36 @@ async function main() {
 
   if (failed.length) {
     for (const f of failed) say(`  FAIL ${f}`)
+    if (moveCanon) say('  review canon: NOT moved — a placement above failed. Repair it, then run the move again (ywr-harness ADR 0299).')
     return 1
+  }
+
+  // --- review canon move (ywr-harness ADR 0299) ----------------------------------------------------------------
+  // The skill keys on the words `can move` to ask the member. No line starts with `~` or `!`, which report-issue
+  // reads as drift.
+  let moveFailed = false
+  const leftOut = plan.leftOut?.length ? `      Only in REVIEW.md after the move: ${plan.leftOut.map((t) => `'${t.replace(FLATTEN, ' ').slice(0, 120)}'`).join(', ')}.` : ''
+  if (moveCanon && plan.state !== 'ready') {
+    moveFailed = true
+    const why = plan.state === 'refused' ? plan.reason : '.harness.json does not declare the root CLAUDE.md as review.canon'
+    say(`  review canon: NOT moved — ${why.replace(FLATTEN, ' ')}. No file changed for the move (ywr-harness ADR 0299).`)
+  } else if (moveCanon && dryRun) {
+    say('  review canon: would move the \'Review canon\' section of CLAUDE.md to a new root REVIEW.md, keep its rules in CLAUDE.md as \'Invariants\', and set review.canon to REVIEW.md (dry run)')
+    if (leftOut) say(leftOut)
+  } else if (moveCanon) {
+    const r = moveResult
+    if (r.ok) {
+      say('  review canon: moved from CLAUDE.md to the new root REVIEW.md. CLAUDE.md keeps the rules as \'Invariants\', and review.canon is REVIEW.md (ywr-harness ADR 0299).')
+      if (leftOut) say(leftOut)
+      say('      /code-review reads REVIEW.md from the default branch, so the move takes effect after it lands there.')
+    } else {
+      moveFailed = true
+      say(`  review canon: NOT moved — ${r.error}. ${r.unrestored.length ? `These files could NOT be restored, so compare them with git: ${r.unrestored.join(', ')}` : 'Every file of the move is as it was before'} (ywr-harness ADR 0299).`)
+    }
+  } else if (plan.state === 'ready') {
+    say('  review canon: in CLAUDE.md, where /code-review can hide a broken rule as a nit. This script can move it to a root REVIEW.md: ask the member, then re-run with --move-review-canon (ywr-harness ADR 0299).')
+  } else if (plan.state === 'refused') {
+    say(`  review canon: in CLAUDE.md, where /code-review can hide a broken rule as a nit. This script cannot move it: ${plan.reason.replace(FLATTEN, ' ')}. A move by hand is possible (ywr-harness ADR 0299).`)
   }
 
   // --- toolchain stamp (ywr-harness ADR 0042) ------------------------------------------------------------------
@@ -1239,8 +1295,9 @@ async function main() {
     say('lacks, and scaffold gate lines no claiming group declares (report only — ywr-harness ADR 0051, 0129);')
     say('anything beyond additions still needs a hand compare')
     say('against skills/harness-init/templates/. This script will never clobber them.')
+    if (movedFiles.length) say('One exception in this run: the review canon move edited CLAUDE.md and .harness.json. Read their diff.')
   }
-  return 0
+  return moveFailed ? 1 : 0
 }
 
 process.exitCode = await main()

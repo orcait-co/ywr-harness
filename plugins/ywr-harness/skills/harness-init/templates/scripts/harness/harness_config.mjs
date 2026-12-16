@@ -308,8 +308,8 @@ export const RETIRED_SCRIPTS = { 'docs/check_docs.py': 'docs/check_docs.mjs' }
 // groups entry for a scaffold file. The claim ships in the same refresh as its file. The paths are
 // exact, never prefixes or globs, so a new kind of file still surfaces as ungrouped. Declared groups
 // win, and this set only consumes leftovers.
-// SEED_FIRST_RUN destinations are not built-in claims: the template prose group claims them only in a repo the
-// scaffold placed (ywr-harness ADR 0287).
+// SEED_FIRST_RUN destinations are not in this set. The template prose group claims docs/handoff.md only in a
+// repo the scaffold placed (ywr-harness ADR 0287). RETIRED_SCAFFOLD_CLAIMS below claims REVIEW.md.
 //
 // This set is a second copy of the `placement.mjs` tables of the ywr-harness plugin. A consuming
 // repo's emitter cannot read them, because no plugin exists in CI (ywr-harness ADR 0014). The ywr-harness
@@ -356,13 +356,14 @@ export const SCAFFOLD_CLAIMS = new Set([
   '.harness-version',
 ])
 
-// Paths that an older scaffold placed and the current one does not. A repo that took the older scaffold
-// still tracks them, because init.mjs never deletes a file. They stay claimed, so its partition audit
-// does not fail on them. The placement.mjs pairing of SCAFFOLD_CLAIMS does not cover them.
+// Paths that an older scaffold placed and the current one does not, with one exception: the current scaffold
+// places REVIEW.md on a first run, and only this claim covers it (ywr-harness ADR 0298). A repo that took the
+// older scaffold still tracks the others, because init.mjs never deletes a file. All stay claimed, so the
+// partition audit does not fail on them. The placement.mjs pairing of SCAFFOLD_CLAIMS does not cover them.
 export const RETIRED_SCAFFOLD_CLAIMS = new Set([
   '.githooks/commit-msg',            // the hook left the scaffold in ywr-harness ADR 0215
   'docs/prompts/review-digest.md',   // the seed became docs/prompts/review-start.md (ywr-harness ADR 0215)
-  'REVIEW.md',                       // the scaffold keeps the review canon in CLAUDE.md (ywr-harness ADR 0217)
+  'REVIEW.md',                       // an older seed, and the first-run seed of today (ywr-harness ADR 0298)
   'docs/build.ps1',                  // the docs wrapper moved to docs/build.mjs (ywr-harness ADR 0220)
   'docs/build_docs.py',              // the docs builder and checker became .mjs files (ywr-harness ADR 0223)
   'docs/check_docs.py',

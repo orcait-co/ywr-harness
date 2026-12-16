@@ -188,8 +188,8 @@ Do this step right after step 4, before you change any file. A run that skips it
 
 1. Follow `CLAUDE.md` and the org guide for the slice. Run every command that
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/harness_gates.mjs"` prints, the review at its tier, each fix check and verify.
-   Call the review as `Skill({skill: 'code-review', args: 'medium --max-findings default'})`, the call that the
-   review table of `/ywr-harness:slice-close` names.
+   Call the review as `Skill({skill: 'code-review', args: 'medium --include-pre-existing --max-findings default'})`, the call
+   that the review table of `/ywr-harness:slice-close` names.
 2. Any choice that the owner would normally make takes the recommended option and a note, by the rule on free text.
    The close lists those choices in one handoff open item of deferred owner reviews.
 3. The close commit carries the skip-ci marker only when `loop.docs_only_skip_ci` is true and the head will be a
