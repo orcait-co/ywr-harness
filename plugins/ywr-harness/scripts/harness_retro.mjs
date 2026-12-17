@@ -27,8 +27,8 @@
 // A check whose declaration is empty is DISABLED, and the disablement is reported under --coverage.
 // Per-commit silence therefore means "no finding among the ENABLED checks". It cannot tell a clean
 // commit from a disabled check, because repeating a deliberate disablement on every commit is the
-// noise that gets a hook turned off. `--coverage` names every disabled check, and the slice close runs it, so an unconfigured
-// repo is visible once per slice rather than never.
+// noise that gets a hook turned off. `--coverage` names every disabled check. The CI gate job runs it when its run has
+// no pull request range. A repo whose pushes start no gate job sees the list only from a run by hand.
 //
 // Stdout is buffered and written once at the end, so a piped stdout is never cut by an early exit
 // and stdout lines follow the stderr lines. Printed values are echoed raw. It is a human display and

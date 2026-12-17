@@ -46,7 +46,7 @@ import { readStdin, parseJson, isObject, getProp, psString, ieq, netTrim, inline
 // SCHEMA DRIFT names the missing field and the keys received (Korean: the member reads it).
 function drift(payload, missing) {
   const keys = driftKeys(payload)
-  emit({ systemMessage: `[hook:agent-model] SCHEMA DRIFT — PreToolUse(Agent) 페이로드에 ${missing} 없어, 이 경고 훅이 요청된 모델을 읽을 수 없습니다. 수신된 키: ${keys}. hooks 레퍼런스의 PreToolUse 입력 형식을 다시 확인하세요. 호출은 차단하지 않았습니다.` })
+  emit({ systemMessage: `[hook:agent-model] SCHEMA DRIFT — PreToolUse(Agent) 페이로드에 ${missing} 없어, 이 경고 훅이 요청된 모델을 읽을 수 없습니다. 수신된 키: ${keys}. hooks 레퍼런스의 PreToolUse 입력 형식이 바뀌었을 수 있습니다 — 플러그인 쪽 문제이니 /ywr-harness:report-issue 로 알려 주세요. 호출은 차단하지 않았습니다.` })
 }
 
 function main(payload) {

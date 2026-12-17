@@ -351,7 +351,8 @@ an ownership refusal is reported, not worked around.
 ## Apply-now update (skill)
 
 `/ywr-harness:update` — for the member who does not want to wait for the background auto-update
-(ADR 0026 converges every machine by its next session start). It reads the plugin's marketplace
+(ADR 0026), or whose install stayed on an old version. That update normally applies by a later session start, but it
+can miss a machine with no signal. The skill reads the plugin's marketplace
 version and scope from `claude plugin list --json`, runs the two CLI commands with `--json`
 (`claude plugin marketplace update`, then `claude plugin update -s <scope>`), reports the on-disk
 old → new from the result line, falls back to the text forms on a host without `--json`, never
@@ -377,19 +378,22 @@ GitHub is ignored and listed. The skill passes every title, body, comment and no
 command line. The depth cap counts only open loop
 pull requests: a head branch that starts with `claude/loop-run-` in the same repository. Every other open pull request
 is ignored. The skill starts `scripts/ci-wait.mjs` by the plugin path. It sends a push only when its tool list holds
-`PushNotification`: once at the queue end, once at a blocking stop and once when it loses the claim race. Members start a
+`PushNotification`: once at a blocking stop and once when it loses the claim race. The queue end posts at most
+one comment and sends no push (ADR 0285). Apart from these pushes, the host sends its own push when a run ends. Members start a
 loop with `/ywr-harness:loop-start`. They never call `/ywr-harness:loop-run` by hand.
 
 ## Cloud loop start (skill)
 
-`/ywr-harness:loop-start` starts, changes or stops the cloud loop of a repository that declares the `loop` key (ADR
-0278, ADR 0280, spec 0022). Only a person types it. It lands the open loop pull requests first, after one
-confirmation: `ff-push` pushes the newest head to the base branch, `merge` merges each pull request over REST, oldest
-first, and each head passes `scripts/ci-wait.mjs` before it lands. It then shows the open items of the handoff, marks
-each item whose trigger names a loop run, and takes the queue and the interval (1, 2, 4 or 12 hours, a cron whose
-minute field is one number, or off). It writes the person's own trigger `ywr-harness loop · <owner>/<repo>` with the
-RemoteTrigger tool: the queue sits in the trigger prompt, so a request commits nothing. A new trigger needs the ID of a
-cloud environment. The runs bill the account that owns the trigger.
+`/ywr-harness:loop-start` starts, changes or stops the cloud loop of a repository that declares the `loop` key
+(ADR 0278, ADR 0280, spec 0022). Only a person types it. It asks for on or off first, and off turns the trigger
+off before anything lands (ADR 0284). It then lands the open loop pull requests, after one confirmation:
+`ff-push` pushes the newest head to the base branch after `scripts/ci-wait.mjs` passes on that head alone, and
+`merge` merges each pull request over REST, oldest first, after `scripts/ci-wait.mjs` passes on its head. With
+on, it shows the open items of the handoff, marks each item whose trigger names a loop run, and takes the queue.
+It asks for no interval: each new loop pull request starts the next run through a GitHub trigger (ADR 0285). It
+writes the person's own trigger `ywr-harness loop · <owner>/<repo>` with the RemoteTrigger tool: the queue sits
+in the trigger prompt, so a request commits nothing. A new trigger needs the ID of a cloud environment. The runs
+bill the account that owns the trigger.
 
 ## Gate assets
 
@@ -459,7 +463,7 @@ caught.
 selftests above are hermetic — they call the scripts and never the host — each eval case runs a
 fresh, isolated `claude -p` child with ONLY this plugin loaded and grades what came out: a
 SessionStart hook's `additionalContext` reaching the model, `ywr-harness:verify` triggering on
-natural phrasing, and the six `disable-model-invocation` skills staying uninvoked. Every case pins `model:` to one worker model alias (`opus`, ADR 0103/0107), and `manifest-gate.mjs`
+natural phrasing, and the seven `disable-model-invocation` skills staying uninvoked. Every case pins `model:` to one worker model alias (`opus`, ADR 0103/0107), and `manifest-gate.mjs`
 refuses a case that does not (or that carries an unknown frontmatter key or grader type — refusals the
 runner would otherwise deliver only after the paid run). The runner forwards most `ANTHROPIC_*` and
 `CLAUDE_CODE_*` variables, so an `ANTHROPIC_DEFAULT_*_MODEL`, a `CLAUDE_CODE_SUBAGENT_MODEL`, a `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`, a full-id

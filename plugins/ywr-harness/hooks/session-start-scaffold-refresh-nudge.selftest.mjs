@@ -1062,7 +1062,7 @@ test('SR78 unreadable placement map reports EXTRACTION DRIFT, not silence', asyn
 test('SR78b cloud session: the EXTRACTION DRIFT banner is relayed in additionalContext (SR78 fixture)', async () => {
   const hookPath = await fakeBrokenHook()
   const L = await run(stale, { hookPath })
-  assertNudge(L, ['EXTRACTION DRIFT', '배치 맵'], ['템플릿과 다릅니다', 'SCHEMA DRIFT', ruleMark])
+  assertNudge(L, ['EXTRACTION DRIFT', '배치 맵', '/ywr-harness:report-issue'], ['템플릿과 다릅니다', 'SCHEMA DRIFT', ruleMark])
   assertCloudRelay(L, await run(stale, { hookPath, remote: 'true' }))
 })
 
@@ -1330,7 +1330,7 @@ test('SR103 unresolvable root silent and clean', async () => {
 // 17. anti-vacuity: no `cwd` in the payload -> the hook says so instead of falling silent
 test('SR104 schema drift is reported, not swallowed', async () => {
   assertNudge(await invokeHook(payload({})),
-    ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['템플릿과 다릅니다', 'EXTRACTION DRIFT', ruleMark])
+    ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source', '/ywr-harness:report-issue'], ['템플릿과 다릅니다', 'EXTRACTION DRIFT', ruleMark, '수정하세요'])
 })
 test('SR104b cloud session: the SCHEMA DRIFT banner is relayed in additionalContext (SR104 fixture)', async () => {
   const L = await invokeHook(payload({}))

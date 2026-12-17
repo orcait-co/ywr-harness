@@ -51,8 +51,9 @@ function main(payload) {
 
   if (!inline(dir)) return drift(payload)
 
-  // What the addition pulls in, per the permissions reference table "Additional directories grant file access,
-  // not configuration". The exceptions apply to --add-dir and /add-dir only, never to permissions.additionalDirectories.
+  // The event fires for a mid-session add only, so a folder that the settings list is never reported
+  // (ywr-harness spec 0006 §3.1). What the addition pulls in, per the permissions reference table
+  // "Additional directories grant file access, not configuration":
   const loads = []
   const unparsed = []
   const instr = []

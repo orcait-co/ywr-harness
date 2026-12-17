@@ -6,9 +6,12 @@ disable-model-invocation: true
 
 # update — apply a release now
 
-Auto-update already converges every machine "by the next session start" (ywr-harness ADR 0026: background
-check after session start, random delay up to 10 minutes; a running session keeps the version it
-loaded). This skill is the **apply-now** path for the member who does not want to wait.
+Auto-update normally brings a release to a machine by a later session start (ywr-harness ADR 0026). The check
+runs in the background of an interactive session, up to 10 minutes after the first message, and a
+running session keeps the version it loaded. An install can still stay on an old version with no signal:
+an environment variable turned the check off, a refresh failed and kept the old catalog, or each
+session ended before the check ran. So never tell the member that waiting is enough. This skill is the
+**apply-now** path for the member who does not want to wait, or whose install stayed behind.
 
 It automates exactly the CLI half. The other two steps are structurally manual — say so in the
 report instead of pretending otherwise (ywr-harness ADR 0034).

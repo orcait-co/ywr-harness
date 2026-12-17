@@ -43,7 +43,7 @@ function firstLine(text) {
 
 function drift(payload) {
   const keys = driftKeys(payload)
-  emit({ systemMessage: `[hook:githooks-nudge] SCHEMA DRIFT — SessionStart 페이로드에 'cwd' 필드가 없어, 이 클론의 git 훅이 연결되어 있는지 확인할 수 없습니다. 수신된 키: ${keys}. 페이로드 형식을 다시 확인하고 hooks/session-start-githooks-nudge.mjs을 수정하세요 (ywr-harness ADR 0029).` })
+  emit({ systemMessage: `[hook:githooks-nudge] SCHEMA DRIFT — SessionStart 페이로드에 'cwd' 필드가 없어, 이 클론의 git 훅이 연결되어 있는지 확인할 수 없습니다. 수신된 키: ${keys}. hooks 레퍼런스의 SessionStart 입력 형식이 바뀌었을 수 있습니다 — 플러그인 쪽 문제이니 /ywr-harness:report-issue 로 알려 주세요 (ywr-harness ADR 0029).` })
 }
 
 // The scaffold hooks that git runs (ywr-harness ADR 0056). A hook file without an executable bit is skipped.

@@ -331,7 +331,7 @@ test('D1 non-object tool_input reports SCHEMA DRIFT with the keys received', () 
 })
 test('D1b absent tool_input reports SCHEMA DRIFT', () => {
   assertWarn(invokeHook('{"hook_event_name":"PreToolUse","tool_name":"Agent"}'),
-    ['SCHEMA DRIFT', '수신된 키: hook_event_name, tool_name'], ['명시했습니다'])
+    ['SCHEMA DRIFT', '수신된 키: hook_event_name, tool_name', '/ywr-harness:report-issue'], ['명시했습니다'])
 })
 
 // D1c. ANTI-VACUITY on the OTHER documented field: the runtime calls this script only on the `Agent`

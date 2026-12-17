@@ -406,7 +406,7 @@ function parent(p) {
 
 function drift(payload) {
   const keys = driftKeys(payload)
-  emit({ systemMessage: `[hook:scaffold-refresh-nudge] SCHEMA DRIFT — SessionStart 페이로드에 'cwd' 필드가 없어, 이 저장소의 벤더링된 툴체인이 설치된 플러그인과 일치하는지 확인할 수 없습니다. 수신된 키: ${keys}. 페이로드 형식을 다시 확인하고 hooks/session-start-scaffold-refresh-nudge.mjs을 수정하세요 (ywr-harness ADR 0033).` })
+  emit({ systemMessage: `[hook:scaffold-refresh-nudge] SCHEMA DRIFT — SessionStart 페이로드에 'cwd' 필드가 없어, 이 저장소의 벤더링된 툴체인이 설치된 플러그인과 일치하는지 확인할 수 없습니다. 수신된 키: ${keys}. hooks 레퍼런스의 SessionStart 입력 형식이 바뀌었을 수 있습니다 — 플러그인 쪽 문제이니 /ywr-harness:report-issue 로 알려 주세요 (ywr-harness ADR 0033).` })
 }
 
 // A placement table the hook can compare by: a non-empty list of [source, destination] pairs of
@@ -460,7 +460,7 @@ async function main(payload) {
   const templatesDir = path.join(pluginRoot, 'skills/harness-init/templates')
 
   const extractionDrift = detail => emit({
-    systemMessage: `[hook:scaffold-refresh-nudge] EXTRACTION DRIFT — ${detail} — 이 저장소(${rootShow})의 벤더링된 툴체인이 설치된 플러그인과 일치하는지는 UNKNOWN, 확인되지 않았습니다. 설치된 플러그인 자체의 파일이 일관되지 않습니다: ywr-harness를 업데이트하거나 재설치하고 이를 보고하세요 (ywr-harness ADR 0033).`,
+    systemMessage: `[hook:scaffold-refresh-nudge] EXTRACTION DRIFT — ${detail} — 이 저장소(${rootShow})의 벤더링된 툴체인이 설치된 플러그인과 일치하는지는 UNKNOWN, 확인되지 않았습니다. 설치된 플러그인 자체의 파일이 일관되지 않습니다: ywr-harness를 업데이트하거나 재설치하고, /ywr-harness:report-issue 로 알려 주세요 (ywr-harness ADR 0033).`,
   })
 
   let toolchain = null

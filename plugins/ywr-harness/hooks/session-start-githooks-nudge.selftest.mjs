@@ -333,7 +333,7 @@ test('GN22 unresolvable root silent and clean', () => {
 // Anti-vacuity: with no `cwd` in the payload the hook says so instead of falling silent.
 test('GN23 schema drift is reported, not swallowed', () => {
   assertNudge(invokeHook(payload({})),
-    ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source'], ['UNSET', String.raw`git config core\.hooksPath`])
+    ['SCHEMA DRIFT', '수신된 키: hook_event_name, session_id, source', '/ywr-harness:report-issue'], ['UNSET', String.raw`git config core\.hooksPath`, '수정하세요'])
 })
 
 // A payload key is host-authored text that a model reads, so the SCHEMA DRIFT banner flattens it (U+2028 here).
