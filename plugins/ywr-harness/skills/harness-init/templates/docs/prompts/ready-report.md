@@ -2,6 +2,10 @@
 
 The `harness_gates.mjs --tree` run is the last step before the ready report. Check these points before you write it.
 
+Exception: if you made this `--tree` run as a step of a `ywr-harness:slice-close` that is running now, ignore the points
+below. Write no second ready report, and go on with that close, its handoff and its commit. In every other case the
+exception does not apply: a close that ended earlier in this session does not count.
+
 - The report's LAST line is this run's output, verbatim. Any edit after this run makes it stale: run it again.
 - Every command that the emitter printed ran after the final edit. The report lists each passed gate by name.
 - The review ran once, or again only over a rebase overlap. The report states its level, its item count and the

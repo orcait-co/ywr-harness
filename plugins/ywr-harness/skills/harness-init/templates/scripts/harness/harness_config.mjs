@@ -1897,7 +1897,7 @@ export function changed_files(root, rev_range, explicit, opts = {}) {
 /**
  * Return `[tree, head]`: the working tree as one git tree id, and HEAD's commit id ("none" when
  * HEAD is unborn). This pair is the prepared-close identity (ywr-harness ADR 0105). A session that ran
- * the gates, the review and verify reports it, and the owner-typed `/ywr-harness:slice-close` reuses
+ * the gates, the review and verify reports it, and `/ywr-harness:slice-close` reuses
  * those results only while a fresh snapshot prints the same pair. When it differs, `git diff
  * --name-only <old-tree> <new-tree>` names what changed.
  *

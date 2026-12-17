@@ -482,6 +482,12 @@ T('D2 an existing stage prompt is byte-identical afterwards (ADR 0180 - SEED)', 
   ok(read(path.join(secD().d, 'docs', 'prompts', 'ready-report.md')) === minePrompt, 'ready-report.md was modified'))
 T('D2 the absent stage prompt is placed, equal to its template', () =>
   ok(read(path.join(secD().d, 'docs', 'prompts', 'review-start.md')) === read(path.join(templates, 'docs', 'prompts', 'review-start.md')), 'review-start.md missing or differs'))
+// The stage fires on every `--tree` run, the one of a running close included, and the prompt says not to commit.
+T('D2 the ready-report template tells a running slice close to ignore its points and to commit', () => {
+  const t = read(path.join(templates, 'docs', 'prompts', 'ready-report.md'))
+  const at = t.search(/Exception: if you made this `--tree` run as a step of a `ywr-harness:slice-close` that is running now,/u)
+  ok(at > 0 && at < t.indexOf('Do not commit.') && m(t.slice(at), R`ignore the points\s+below\.[^-]*go on with that close,\s+its handoff and its commit\.\s+In every other case the\s+exception does not apply`), t)
+})
 T('D2 the placed .harness.json declares review-start and ready-report with their seed paths and no check', () => {
   const decl = JSON.parse(read(path.join(secD().d, '.harness.json')))
   const stages = Object.keys(decl.decision_prompts ?? {})

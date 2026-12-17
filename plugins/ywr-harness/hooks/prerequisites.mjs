@@ -45,7 +45,7 @@ export const TOOLS = [
   {
     name: 'node', argv: ['node', '--version'], min: [24, 24, 0], winget: 'OpenJS.NodeJS.LTS',
     other: 'macOS: `brew install node` (an old Homebrew node: `brew upgrade node`) · Linux: a 24.24.0+ LTS from nodejs.org or a version manager such as nvm (a distribution package can be older than 24.24.0)',
-    uses: 'the ywr-harness settings hooks (session start, config change, added directory, every Agent call, every question) report a hook error, and the ywr-harness:harness-init and ywr-harness:report-issue skill scripts, the gate scripts (pre-commit, post-commit, ywr-harness:verify) fail, and the managed status line shows nothing',
+    uses: 'the ywr-harness settings hooks (session start, config change, added directory, every Agent call) report a hook error, every ywr-harness skill step that runs `node` fails (such as in ywr-harness:slice-close, ywr-harness:harness-init, ywr-harness:verify and ywr-harness:report-issue), the pre-commit and post-commit git hooks skip their checks with a SKIP line, and the managed status line shows nothing',
     // An OLD node is not known to break anything: nobody tested the hooks and the skill scripts below 24.24.0
     // (ywr-harness ADR 0275, ywr-harness ADR 0295). So the note and the band say that, not a failure.
     oldUses: 'nobody tested the ywr-harness hooks and skill scripts below 24.24.0, and ywr-harness requires 24.24.0 (ywr-harness ADR 0275, ywr-harness ADR 0295)',

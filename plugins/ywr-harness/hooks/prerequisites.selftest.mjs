@@ -181,8 +181,8 @@ eq('V11 verdictOf: a malformed outcome is unknown',
     [softNote.includes('`node` 20.11 is older than the 24.24.0'), softNote.includes('nobody tested'), softNote.includes('report a hook error'), ASCII.test(softNote),
      softBand.includes('node 20.11 (24.24.0 ' + K_NEED + ')'), softBand.includes('동작하지'), softBand.includes('/ywr-harness:setup'),
      M.bandText(M.needsOf([{ state: 'old', version: '20.11' }, { state: 'missing' }])).includes('동작하지'),
-     T.node.uses.includes('subagent stop')],
-    [true, true, false, true, true, false, true, true, false])
+     ['subagent stop', 'every question'].filter(s => T.node.uses.includes(s))],
+    [true, true, false, true, true, false, true, true, []])
 
   // B13. a patch-level old node: the band and the note name the full version and the three-number minimum.
   const patchOld = M.needsOf([M.verdictOf(T.node, run(0, 'v24.22.3'))])
@@ -824,8 +824,8 @@ const child = (pieces, code, { throwFirst = false } = {}) => (arg, done) => {
      F.calls.run.some(a => PW.test(a.join(' '))), F.calls.append.length, F.calls.invalidate.length, bandF === NEXT_BAND],
     [false, false, false, false, false, false, 0, 0, true])
   // the node entry says what an old or missing node costs now that the skill scripts are Node scripts
-  eq('PW3 node texts: a missing node names the skill scripts and the managed status line; an old node names the hooks and skill scripts, requires 24.24.0 and claims no failure',
-    [T.node.uses.includes('ywr-harness:harness-init'), T.node.uses.includes('ywr-harness:report-issue'), T.node.uses.includes('managed status line shows nothing'),
+  eq('PW3 node texts: a missing node names every skill step that runs node and the managed status line; an old node names the hooks and skill scripts, requires 24.24.0 and claims no failure',
+    [T.node.uses.includes('every ywr-harness skill step that runs `node` fails') && T.node.uses.includes('ywr-harness:harness-init') && T.node.uses.includes('git hooks skip their checks'), T.node.uses.includes('ywr-harness:report-issue'), T.node.uses.includes('managed status line shows nothing'),
      T.node.oldUses.includes('hooks and skill scripts below 24.24.0'), T.node.oldUses.includes('requires 24.24.0'), /fail|error/i.test(T.node.oldUses)],
     [true, true, true, true, true, false])
 }

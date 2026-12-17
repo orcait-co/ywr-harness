@@ -416,6 +416,10 @@ for (const [id, files] of [['TC1', { [ROOT + '/.harness.json']: ALL_STATIC, [ROO
   const { v, next } = await toolCall(E, treeEv)
   eq('TC3 tool.call: switch on + declared ready-report: the result keeps its text and gets context [the declared prompt]',
     [v.text, v.context, next.calls.length, next.calls[0] === treeEv], [TREE_OUT.text, [STATIC_TEXT('ready-report')], 1, true])
+  await toolCall(E, { tool: 'Skill', skill: 'ywr-harness:slice-close' }, { text: 'started' })
+  const again = await toolCall(E, { tool: 'Bash', command: 'node "C:/p/scripts/harness_gates.mjs" --tree' })
+  eq('TC3b tool.call: the --tree run of a running close gets the ready-report prompt again, so the prompt itself holds the exception',
+    again.v.context, [STATIC_TEXT('ready-report')])
   eq('TC4 tool.call: the stage calls no model, no fork, no clock wait and no toast (ADR 0289, ADR 0202)', [E.calls.req.length, E.calls.forked, E.calls.sleep.length, E.calls.toast.length], [0, 0, 0, 0])
 }
 {
